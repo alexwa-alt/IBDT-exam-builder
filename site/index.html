@@ -210,6 +210,11 @@
       <label class="field">Your name <input name="gen-name" id="gen-name" type="text" maxlength="60"></label>
       <div id="gen-cost" class="gen-cost" aria-live="polite"></div>
       <button type="submit" class="primary" id="gen-submit">Generate</button>
+      <div id="gen-progress" class="gen-progress" hidden>
+        <progress id="gen-bar" max="100" value="0" aria-label="Progress of the question generator"></progress>
+        <p id="gen-progress-text" class="gen-progress-text" aria-live="polite"></p>
+        <p class="hint">You can close this window or carry on using the site; the bar keeps going.</p>
+      </div>
       <p id="gen-msg" class="msg" role="status"></p>
     </div>
   </form>
