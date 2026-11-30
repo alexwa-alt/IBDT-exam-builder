@@ -27,6 +27,19 @@ def out_of_credit(e):
         or "billing" in text and "resource_exhausted" in text
 
 
+# Errors that mean Google never answered (the request timed out or the connection dropped). google-genai raises
+# them from its HTTP library (httpx, httpx2 or aiohttp) rather than as an APIError, so match them by class name.
+TRANSIENT_NAMES = {"TimeoutException", "ReadTimeout", "WriteTimeout", "ConnectTimeout", "PoolTimeout",
+                   "TransportError", "ConnectError", "ReadError", "WriteError", "RemoteProtocolError",
+                   "ServerDisconnectedError", "ClientOSError", "ClientConnectorError"}
+
+
+def no_answer(e):
+    """True if the request timed out or the connection failed, so it is worth sending again."""
+    return isinstance(e, (TimeoutError, ConnectionError)) or \
+        any(c.__name__ in TRANSIENT_NAMES for c in type(e).__mro__)
+
+
 def daily_quota(e):
     text = str(e).lower()
     return getattr(e, "code", None) == 429 and "quota" in text and "per day" in text
@@ -42,12 +55,15 @@ class Upload:
 
 class Gemini:
     def __init__(self, model, temperature=0.7, max_output_tokens=16000, max_calls=50, backup_model=None,
-                 busy_fallback=None, backup_busy_fallback=None):
+                 busy_fallback=None, backup_busy_fallback=None, timeout_s=600):
         self.keys = [(v, os.environ.get(v, "").strip()) for v in KEY_VARS]
         self.keys = [(v, k) for v, k in self.keys if k]
         if not self.keys:
             raise SystemExit("GEMINI_API_KEY is not set. Add your Gemini API key as a repository secret.")
         self.model, self.temperature, self.max_output_tokens = model, temperature, max_output_tokens
+        # Longest wait for one reply. Without a limit a request Google never answers waits until GitHub stops the
+        # job (45 minutes); with one it is sent again (up to 4 tries in all).
+        self.timeout_s = timeout_s
         self.backup_model = backup_model
         # Model to switch to when Google says the current one is busy (503), for the main and the backup key.
         self.busy_fallbacks = [busy_fallback, backup_busy_fallback]
@@ -63,7 +79,10 @@ class Gemini:
         from google import genai  # imported here so tests can run without the package
         # Preview models (e.g. gemini-3.1-pro-preview) are only served on the v1beta API, and newer versions of
         # the google-genai package default to v1, so ask for v1beta explicitly.
-        return genai.Client(api_key=key, http_options={"api_version": "v1beta"})
+        options = {"api_version": "v1beta"}
+        if self.timeout_s:
+            options["timeout"] = int(self.timeout_s * 1000)     # google-genai takes milliseconds
+        return genai.Client(api_key=key, http_options=options)
 
     def _next_key(self):
         """Move to the next key. Returns False when there is none left."""
@@ -177,6 +196,18 @@ class Gemini:
                     delay *= 2
                     continue
                 raise
+            except Exception as e:  # noqa: BLE001 - only "no answer" errors are retried; others go up
+                if not no_answer(e):
+                    raise
+                attempt += 1
+                print(f"::warning::Gemini did not answer ({type(e).__name__}, limit {self.timeout_s} s); "
+                      + ("retrying." if attempt < 4 else "giving up."), flush=True)
+                if attempt < 4:
+                    time.sleep(delay)
+                    delay *= 2
+                    continue
+                raise RuntimeError(f"Gemini did not answer after {attempt} tries "
+                                   f"(each waited up to {self.timeout_s} s)") from e
             attempt += 1
             usage = getattr(r, "usage_metadata", None)
             self.tokens += getattr(usage, "total_token_count", 0) or 0

@@ -64,7 +64,8 @@ def main():
     cfg = yaml.safe_load((ROOT / "generator.yaml").read_text(encoding="utf-8"))
     from gemini import Gemini
     gem = Gemini(cfg["model"], 0.1, 32000, max_calls=80, backup_model=cfg.get("backup_model"),
-                 busy_fallback=cfg.get("busy_fallback_model"), backup_busy_fallback=cfg.get("backup_busy_fallback_model"))
+                 busy_fallback=cfg.get("busy_fallback_model"), backup_busy_fallback=cfg.get("backup_busy_fallback_model"),
+                 timeout_s=cfg.get("request_timeout_s", 600))
 
     drive = None
     if not args.out or not args.retopic:
@@ -116,24 +117,39 @@ def main():
     print(f"saved {len(out)} case studies to {where} ({gem.calls} Gemini calls)")
 
 
-def retopic(gem, items, save, where, batch=8):
+def _ref_key(ref):
+    """'26M.2.SL.TZ1.6', '26M 2 SL TZ1 6' and '26m.2.sl.tz1.6 (Hippo Roller)' all give '26M2SLTZ16'."""
+    return re.sub(r"[^A-Z0-9]", "", str(ref).upper().split("(")[0])
+
+
+def retopic(gem, items, save, where, batch=4):
     """Ask again which topics (now including HL-only ones) each saved case study suits, from its saved text.
     Everything else in the catalogue (including hand corrections) is kept."""
     from schema import TopicsReply
+    updated = 0
     for i in range(0, len(items), batch):
         chunk = items[i:i + batch]
+        print(f"asking about case studies {i + 1}–{i + len(chunk)} of {len(items)}…", flush=True)
         text = "\n\n".join(f"CASE STUDY {c['reference']} ({c.get('product', '')})\n{c.get('text', '')}\n"
                             f"Data: {c.get('data') or 'none'}" for c in chunk)
-        reply = gem.ask([f"For each IB Design Technology case study below, list which of these new-syllabus topics "
-                         f"(SL, and HL only) it could support well, as ids only (e.g. A1.1): {TOPIC_NAMES}.\n\n"
+        reply = gem.ask([f"For each IB Design Technology case study below, in the same order, list which of these "
+                         f"new-syllabus topics (SL, and HL only) it could support well, as ids only (e.g. A1.1): "
+                         f"{TOPIC_NAMES}. Copy each case study's reference exactly as given after 'CASE STUDY'.\n\n"
                          + text], TopicsReply)
-        got = {r.reference: topic_ids(r.suits_topics) for r in reply.items}
-        for c in chunk:
-            if got.get(c["reference"]):
-                c["suits_topics"] = got[c["reference"]]
-                print(f"  {c['reference']}: topics {', '.join(c['suits_topics'])}")
+        got = {_ref_key(r.reference): topic_ids(r.suits_topics) for r in reply.items}
+        in_order = [topic_ids(r.suits_topics) for r in reply.items] if len(reply.items) == len(chunk) else None
+        for k, c in enumerate(chunk):
+            topics = got.get(_ref_key(c["reference"])) or (in_order[k] if in_order else None)
+            if topics:
+                c["suits_topics"] = topics
+                updated += 1
+                print(f"  {c['reference']}: topics {', '.join(topics)}", flush=True)
+            else:
+                print(f"::warning::{c['reference']}: no topics in Gemini's reply; kept the old ones.", flush=True)
         save(items)
-    print(f"re-tagged {len(items)} case studies in {where} ({gem.calls} Gemini calls)")
+    print(f"re-tagged {updated} of {len(items)} case studies in {where} ({gem.calls} Gemini calls)", flush=True)
+    if items and not updated:
+        raise SystemExit("No case study was re-tagged: Gemini's replies did not match. Run it again.")
 
 
 if __name__ == "__main__":
