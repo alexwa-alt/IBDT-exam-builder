@@ -1164,3 +1164,12 @@ def test_options_from_request_paper_1(monkeypatch):
     args = argparse.Namespace(request=request_crypto.seal_request(req, "pw-123456", os.urandom(16), 100_000))
     generate.options_from_request(args, Path("."))
     assert (args.level, args.kind, args.marks) == ("SL", "mcq-set", "5")
+
+
+def test_reviewers_accept_extra_statements():
+    """Writers may cite other valid statements; reviewers must not reject a draft for that (a run did)."""
+    p2 = generate.reviewer_prompt(question(), TARGET, SYL)
+    p1 = generate.reviewer_prompt(mcq_yaml(), {"level": "SL", "kind": "mcq-set", "paper": 1, "marks": 5,
+                                               "difficulty": 2, "statements": ["A2.1.1"]}, P1_SYL)
+    for text in (p2, p1):
+        assert "main focus, not a limit" in text and "Don't reject a draft for that" in text
