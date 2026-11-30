@@ -82,6 +82,9 @@ jobs:
           CASE_STUDY: ${{ inputs.case_study }}
           COMMAND_TERMS: ${{ inputs.command_terms }}
           PHOTO: ${{ inputs.photo }}           # read by generate.py itself (too long for a command-line argument)
+          # Nightly (scheduled) runs try the free key first and move to the paid key if it is busy; requests from
+          # the staff site (and runs started by hand) use the paid key first.
+          FREE_FIRST: ${{ github.event_name == 'schedule' }}
         run: |
           args=(--count "$COUNT")
           [ -n "$LEVEL" ] && args+=(--level "$LEVEL")
@@ -92,6 +95,7 @@ jobs:
           [ -n "$CASE_STUDY" ] && args+=(--case-study "$CASE_STUDY")
           [ -n "$COMMAND_TERMS" ] && args+=(--command-terms "$COMMAND_TERMS")
           [ -n "$REQUEST" ] && args+=(--request "$REQUEST")
+          [ "$FREE_FIRST" = "true" ] && args+=(--free-first)
           python scripts/generator/generate.py "${args[@]}"
 
       # Runs after nightly runs too: GitHub often starts scheduled runs hours late (after the 02:17 build), so
