@@ -213,7 +213,11 @@
       <div id="gen-progress" class="gen-progress" hidden>
         <progress id="gen-bar" max="100" value="0" aria-label="Progress of the question generator"></progress>
         <p id="gen-progress-text" class="gen-progress-text" aria-live="polite"></p>
-        <p class="hint">You can close this window or carry on using the site; the bar keeps going.</p>
+        <p class="hint" id="gen-progress-hint">You can close this window or carry on using the site; the bar keeps going.</p>
+        <div id="gen-retry" class="gen-retry" hidden>
+          <button type="button" class="primary" id="gen-retry-btn">Try again with the same settings</button>
+          <button type="button" id="gen-change">Change settings</button>
+        </div>
       </div>
       <p id="gen-msg" class="msg" role="status"></p>
     </div>

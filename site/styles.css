@@ -243,3 +243,11 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .gen-progress progress::-moz-progress-bar { background: var(--accent); border-radius: 6px; }
 .gen-progress-text { margin: .35rem 0 0; font-weight: 600; font-size: .9rem; }
 .gen-progress .hint { margin-top: .15rem; }
+.gen-progress.none progress { background: var(--warn-soft); }
+.gen-progress.none progress::-webkit-progress-bar { background: var(--warn-soft); }
+.gen-progress.none progress::-webkit-progress-value { background: var(--warn); }
+.gen-progress.none progress::-moz-progress-bar { background: var(--warn); }
+.gen-progress.none .gen-progress-text { font-weight: 400; }
+.gen-progress.none .gen-progress-text b { color: var(--warn); }
+.gen-retry { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+.gen-retry button { flex: 1 1 14rem; }
