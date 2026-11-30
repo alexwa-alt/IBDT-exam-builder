@@ -98,16 +98,22 @@ const Staff = (() => {
   // GitHub reports the run's stage (queued, setting up, writing, updating the site) but not how many questions are
   // done, so the writing stage is estimated from the time taken against MINUTES_PER_QUESTION per question.
   let genWatching = false;
+  let lastRequest = null;   // {payload, extra}: the last Generate request, for "Try again with the same settings"
 
   function showProgress(value, text) {
     $('gen-submit').hidden = true;
     $('gen-progress').hidden = false;
+    $('gen-progress').classList.remove('none');
+    $('gen-retry').hidden = true;
+    $('gen-progress-hint').hidden = false;
     $('gen-bar').value = Math.max($('gen-bar').value, Math.round(value));   // never goes backwards
     $('gen-progress-text').textContent = text;
   }
 
   function endProgress() {
     $('gen-progress').hidden = true;
+    $('gen-progress').classList.remove('none');
+    $('gen-retry').hidden = true;
     $('gen-submit').hidden = false;
     $('gen-bar').value = 0;
     store.set(GEN_RUN_KEY, null);
@@ -123,17 +129,44 @@ const Staff = (() => {
   const started = step => step && step.started_at && step.status !== 'queued' && step.status !== 'pending';
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-  function watchGenerate(since, count, what) {
+  // What a request will write, for the progress text: "5 stand-alone questions", "2 sets", ...
+  function whatFor(payload) {
+    const n = payload.count || 1, type = payload.question_type;
+    return type === 'mcq' ? `${n * MCQ_BATCH} stand-alone questions` : type === 'mcq-set' ? plural(n, 'set')
+      : type === 'challenge' ? plural(n, 'design challenge') : plural(n, 'question');
+  }
+
+  // Send a Generate request (from the Generate button, or "Try again with the same settings") and watch it.
+  async function sendRequest(payload, extra = {}) {
+    if (genWatching) return;          // one request at a time (the button is hidden while one runs)
+    lastRequest = { payload, extra };
+    status('gen-msg', '');
+    $('gen-bar').value = 0;
+    showProgress(2, 'Sending the request…');
+    const since = Date.now();
+    try {
+      await dispatch('generate.yml', payload, extra);
+      showProgress(5, 'Waiting for GitHub to start the job…');
+      watchGenerate(since, payload.count || 1, whatFor(payload), payload);
+    } catch (e) {
+      endProgress();
+      status('gen-msg', e.message, 'bad');
+    }
+  }
+
+  function watchGenerate(since, count, what, payload) {
     if (genWatching) return;
     genWatching = true;
     what = what || plural(count, 'question');
-    store.set(GEN_RUN_KEY, { since, count, what });
+    // The request itself is remembered too (without a photo, which is too big to keep), so a retry still works
+    // after the page is reloaded.
+    store.set(GEN_RUN_KEY, { since, count, what, payload: payload || null });
     const expected = count * MINUTES_PER_QUESTION * 60000;        // a batch of stand-alone MCQs takes about as long as one question
     const tick = async () => {
       try {
         const runs = await github('actions/workflows/generate.yml/runs?event=workflow_dispatch&per_page=5');
         const run = runs && runs.workflow_runs.find(x => new Date(x.created_at).getTime() >= since - 60000);
-        if (run && run.status === 'completed') return finishGenerate(run.conclusion);
+        if (run && run.status === 'completed') return finishGenerate(run);
         if (!run || run.status !== 'in_progress') {
           showProgress(5, 'Waiting for GitHub to start the job…');
         } else {
@@ -166,19 +199,62 @@ const Staff = (() => {
     setTimeout(tick, 3000);
   }
 
-  function finishGenerate(conclusion) {
-    if (conclusion === 'success') {
+  // The workflow's last step, "Rebuild the site now (whenever a question was added)", only runs when at least one
+  // question was added: if it was skipped, the run wrote nothing.
+  async function nothingAdded(run) {
+    try {
+      const jobs = await github(`actions/runs/${run.id}/jobs`);
+      const steps = (jobs && jobs.jobs && jobs.jobs[0] && jobs.jobs[0].steps) || [];
+      const rebuild = steps.find(x => /^Rebuild the site/.test(x.name));
+      return !!rebuild && rebuild.conclusion === 'skipped';
+    } catch (e) {
+      return false;             // can't tell: report it as finished
+    }
+  }
+
+  async function finishGenerate(run) {
+    const saved = store.get(GEN_RUN_KEY) || {};
+    if (!lastRequest && saved.payload) lastRequest = { payload: saved.payload, extra: {} };   // after a reload
+    if (run.conclusion === 'success' && !(await nothingAdded(run))) {
       showProgress(100, 'Finished.');
       setTimeout(() => {
         endProgress();
         status('gen-msg', 'Finished. New drafts appear after the site rebuilds (about 5 minutes): reload then, and ' +
           'tick "Draft" under Status.', 'good');
       }, 1500);
+    } else if (run.conclusion === 'success') {
+      showRetry('No questions were written this time.', ' Gemini\'s drafts didn\'t pass the automatic checks or the ' +
+        'review (this happens, especially with HL questions; the attempt still cost money). It can also mean ' +
+        'today\'s limit of 8 AI-written questions has been reached.');
     } else {
-      endProgress();
-      status('gen-msg', 'The job stopped with a problem. Try again later, or ask the site administrator to check ' +
-        'the Generate questions run.', 'bad');
+      showRetry('The job stopped with a problem.', ' Try again, or ask the site administrator to check the Generate ' +
+        'questions run if it keeps happening.');
     }
+  }
+
+  // The bar stays (full, amber) with the message, "Try again with the same settings" and "Change settings".
+  function showRetry(headline, detail) {
+    genWatching = false;
+    store.set(GEN_RUN_KEY, null);
+    $('gen-submit').hidden = true;
+    $('gen-progress').hidden = false;
+    $('gen-progress').classList.add('none');
+    $('gen-bar').value = 100;
+    $('gen-progress-text').replaceChildren(el('b', { text: headline }), el('span', { text: detail }));
+    $('gen-progress-hint').hidden = true;
+    $('gen-retry').hidden = false;
+    const btn = $('gen-retry-btn');
+    const needsPhoto = lastRequest && lastRequest.payload.photo && !lastRequest.extra.photo;
+    if (!lastRequest || needsPhoto) {
+      btn.textContent = needsPhoto ? 'Choose the photo again' : 'Set up a new request';
+      btn.onclick = () => endProgress();
+      return;
+    }
+    const p = lastRequest.payload, type = p.question_type;
+    const price = type && p.level && COST_DEFAULTS[type] != null
+      ? ` (about ${money(costFor(`${p.level}-${type}`).perAttempt * (p.count || 1))})` : '';
+    btn.textContent = `Try again with the same settings${price}`;
+    btn.onclick = () => sendRequest({ ...p }, lastRequest.extra);
   }
 
   function status(id, text, kind, url) {
@@ -525,27 +601,19 @@ const Staff = (() => {
       case_study: isPhoto ? null : (f.elements['gen-case'].value.trim() || null),
     };
     if (genWatching) return;          // one request at a time (the button is hidden while one runs)
-    status('gen-msg', '');
-    showProgress(2, 'Sending the request…');
-    const since = Date.now();
-    try {
-      const extra = {};
-      if (isPhoto) {
+    const extra = {};
+    if (isPhoto) {
+      try {
         const bytes = new Uint8Array(await photo.blob.arrayBuffer());
         payload.photo = { sha256: await sha256Hex(bytes), note: f.elements['gen-note'].value.trim() || null,
                           credit: f.elements['gen-credit'].value.trim() || null };
         extra.photo = await Vault.sealBytes(bytes);
+      } catch (e) {
+        status('gen-msg', e.message, 'bad');
+        return;
       }
-      await dispatch('generate.yml', payload, extra);
-      showProgress(5, 'Waiting for GitHub to start the job…');
-      const n = payload.count, type = payload.question_type;
-      watchGenerate(since, n, type === 'mcq' ? `${n * MCQ_BATCH} stand-alone questions`
-        : type === 'mcq-set' ? plural(n, 'set') : type === 'challenge' ? plural(n, 'design challenge')
-        : plural(n, 'question'));
-    } catch (e) {
-      endProgress();
-      status('gen-msg', e.message, 'bad');
     }
+    await sendRequest(payload, extra);
   }
 
   // ---------------------------------------------------------------- start
@@ -569,7 +637,7 @@ const Staff = (() => {
     const run = store.get(GEN_RUN_KEY);          // a Generate request still running when the page was last open
     if (enabled() && run && run.since && Date.now() - run.since < WATCH_LIMIT) {
       showProgress(5, 'Checking on your request…');
-      watchGenerate(run.since, run.count || 1, run.what);
+      watchGenerate(run.since, run.count || 1, run.what, run.payload);
     }
     $('reviewer-name').value = store.get(NAME_KEY) || '';
     $('gen-name').value = store.get(NAME_KEY) || '';
@@ -587,6 +655,7 @@ const Staff = (() => {
   $('gen-form').addEventListener('submit', generate);
   $('gen-form').querySelectorAll('input[name=gen-mode]').forEach(r => r.addEventListener('change', showMode));
   $('gen-photo').addEventListener('change', choosePhoto);
+  $('gen-change').onclick = () => endProgress();            // "Change settings": back to the Generate button
   $('gen-form').querySelectorAll('input[name=gen-paper], input[name=gen-level], input[name=gen-p1kind], input[name=gen-p2kind]')
     .forEach(r => r.addEventListener('change', () => { showWhat(); showCost(); }));
   $('gen-challenge-option').addEventListener('click', () => {      // the design challenge is HL only

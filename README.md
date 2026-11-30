@@ -158,7 +158,9 @@ above", or the same letter being the answer too often in a set. The number besid
 the bank already use it. Anything left blank is chosen to fill the bank's biggest gaps; when no command terms are
 chosen, Gemini is nudged towards the terms the bank uses least. While the job runs, the Generate button becomes a progress bar (waiting, setting up, writing with an estimate of the
 time left at about 5 minutes per question, updating the site); it carries on if the dialog is closed or the page
-reloaded. Questions appear about 10 minutes later.
+reloaded. Questions appear about 10 minutes later. If a run writes nothing (every draft failed the checks or
+the review, or the daily limit was reached) or stops with a problem, the bar turns amber and says so, with **Try again
+with the same settings** (showing its estimated cost) and **Change settings**.
 
 **Keeping costs down.** The generator sends Gemini only the specimen pages for the kind of question it is
 writing (`specimen_pages` in `generator.yaml`, cut from the full specimen file during the run) rather than all 144
