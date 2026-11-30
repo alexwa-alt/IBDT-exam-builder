@@ -1,8 +1,9 @@
 # IB Design technology practice-paper builder
 
 A staff-only website for building IB DT practice papers (first assessment 2027). Staff filter a bank of
-questions by syllabus, teaching order, command term, difficulty and level, pick questions (or press one button for a
-specimen-style SL or HL Paper 1 or 2), and download an exam-style PDF with a markscheme.
+questions by syllabus, teaching order, command term, difficulty and level, pick questions (or press **Auto-build** for a
+complete SL or HL Paper 1 or 2, laid out like the IB specimen papers), and download an exam-style PDF with a
+markscheme. Choosing Paper 1 or Paper 2 above **Your paper** also filters the question list to that paper.
 
 ## SL and HL Paper 2
 
@@ -16,7 +17,7 @@ The switches above **Your paper** choose the paper: **SL / HL** and **Paper 1 / 
 
 Both follow the IB specimen papers. An SL paper can't take HL questions or design challenges (their **Add to paper**
 button is greyed out). Switching from HL to SL takes them off the paper, with an Undo. The number of HL-content
-questions the HL button insists on is `hl_min` in `FORMATS` at the top of `site/app.js`. Cards show an **HL**
+questions **Auto-build** insists on is `hl_min` in `FORMATS` at the top of `site/app.js`. Cards show an **HL**
 badge, and the **Level** and **Type** filters pick out HL questions and design challenges.
 
 ## Paper 1 (multiple choice)
@@ -28,7 +29,7 @@ badge, and the **Level** and **Type** filters pick out HL questions and design c
 
 Each Paper 1 question is a **stand-alone question** (one item) or a **set** of 2–10 items on one case study. An item
 is a stem with four options A–D, sometimes with statements I, II and III to combine ("I and II only"). The
-one-button paper picks at least five (SL) or seven (HL) stand-alone questions and fills the rest with sets so the
+**Auto-build** button picks at least five (SL) or seven (HL) stand-alone questions and fills the rest with sets so the
 total is exactly 30 or 40; HL papers may use SL questions and need at least eight items on HL content
 (`singles_min` and `hl_min_marks` in `FORMATS`, `site/app.js`). The PDF and Word files end with a compact
 **answer key** ("1. B, 8a. C …", as in the specimen) when **Include answer key** is ticked. Each item's explanation
