@@ -181,7 +181,7 @@ const Staff = (() => {
   function showMode() {
     const isPhoto = mode() === 'photo';
     $('gen-photo-box').hidden = !isPhoto;
-    $('gen-case-field').hidden = isPhoto;
+    $('gen-case-field').hidden = isPhoto || (TYPES[$('gen-type').value] || {}).type === 'mcq';
   }
 
   // Checkboxes for command terms and syllabus statements, with how often the bank already uses each.
@@ -237,6 +237,44 @@ const Staff = (() => {
         d.open = words.length > 0 && any;
       }
     };
+  }
+
+  // "What to write" radios -> the type key the rest of the dialog uses ('' = let the generator choose).
+  function chosenType() {
+    const f = $('gen-form');
+    const paper = f.elements['gen-paper'].value, level = f.elements['gen-level'].value;
+    if (!paper) return '';
+    if (paper === '1') return `${level}-${f.elements['gen-p1kind'].value}`;
+    return f.elements['gen-p2kind'].value === 'challenge' ? 'HL-challenge' : level;
+  }
+
+  function showWhat() {
+    const f = $('gen-form');
+    const paper = f.elements['gen-paper'].value, level = f.elements['gen-level'].value;
+    $('gen-level-row').hidden = !paper;
+    $('gen-p1-row').hidden = paper !== '1';
+    $('gen-p2-row').hidden = paper !== '2';
+    // A design challenge is HL only: choosing it makes the level HL; choosing SL goes back to a short question.
+    const challenge = f.querySelector('input[name=gen-p2kind][value=challenge]');
+    if (paper === '2' && challenge.checked && level === 'SL') {
+      f.querySelector('input[name=gen-p2kind][value=short]').checked = true;
+    }
+    $('gen-type').value = chosenType();
+    const kind = (TYPES[$('gen-type').value] || {}).type;
+    $('gen-count-label').textContent = kind === 'mcq-set' ? 'How many sets' : kind === 'challenge' ? 'How many challenges' : 'How many';
+    // A stand-alone multiple-choice question needs no case study.
+    $('gen-case-field').hidden = mode() === 'photo' || kind === 'mcq';
+    showType();
+  }
+
+  // Start "What to write" on the paper and level chosen above Your paper.
+  function presetWhat() {
+    const f = $('gen-form');
+    const no = typeof paperNo !== 'undefined' ? String(paperNo) : '2';
+    const lvl = typeof paperLevel !== 'undefined' ? paperLevel : 'SL';
+    f.querySelectorAll('input[name=gen-paper]').forEach(r => { r.checked = r.value === no; });
+    f.querySelectorAll('input[name=gen-level]').forEach(r => { r.checked = r.value === lvl; });
+    showWhat();
   }
 
   // SL / HL / design challenge: HL topics are offered unless SL is chosen; a challenge has fixed marks and terms.
@@ -436,13 +474,18 @@ const Staff = (() => {
   $('send-reviews').onclick = sendReviews;
   $('open-generate').onclick = () => {
     if (!$('gen-name').value) $('gen-name').value = store.get(NAME_KEY) || '';
+    presetWhat(); showCost();
     $('gen-dialog').showModal();
   };
   $('gen-close').onclick = () => $('gen-dialog').close();
   $('gen-form').addEventListener('submit', generate);
   $('gen-form').querySelectorAll('input[name=gen-mode]').forEach(r => r.addEventListener('change', showMode));
   $('gen-photo').addEventListener('change', choosePhoto);
-  $('gen-type').addEventListener('change', showType);
+  $('gen-form').querySelectorAll('input[name=gen-paper], input[name=gen-level], input[name=gen-p1kind], input[name=gen-p2kind]')
+    .forEach(r => r.addEventListener('change', () => { showWhat(); showCost(); }));
+  $('gen-challenge-option').addEventListener('click', () => {      // the design challenge is HL only
+    $('gen-form').querySelectorAll('input[name=gen-level]').forEach(r => { r.checked = r.value === 'HL'; });
+  });
   $('gen-form').addEventListener('change', showCost);     // type, how many, set size or photo/case study
   $('reject-confirm').onclick = () => {
     const reason = $('reject-reason').value.trim();

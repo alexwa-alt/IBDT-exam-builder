@@ -1,8 +1,9 @@
 # IB Design technology practice-paper builder
 
 A staff-only website for building IB DT practice papers (first assessment 2027). Staff filter a bank of
-questions by syllabus, teaching order, command term, difficulty and level, pick questions (or press one button for a
-specimen-style SL or HL Paper 1 or 2), and download an exam-style PDF with a markscheme.
+questions by syllabus, teaching order, command term, difficulty and level, pick questions (or press **Auto-build** for a
+complete SL or HL Paper 1 or 2, laid out like the IB specimen papers), and download an exam-style PDF with a
+markscheme. Choosing Paper 1 or Paper 2 above **Your paper** also filters the question list to that paper.
 
 ## SL and HL Paper 2
 
@@ -16,7 +17,7 @@ The switches above **Your paper** choose the paper: **SL / HL** and **Paper 1 / 
 
 Both follow the IB specimen papers. An SL paper can't take HL questions or design challenges (their **Add to paper**
 button is greyed out). Switching from HL to SL takes them off the paper, with an Undo. The number of HL-content
-questions the HL button insists on is `hl_min` in `FORMATS` at the top of `site/app.js`. Cards show an **HL**
+questions **Auto-build** insists on is `hl_min` in `FORMATS` at the top of `site/app.js`. Cards show an **HL**
 badge, and the **Level** and **Type** filters pick out HL questions and design challenges.
 
 ## Paper 1 (multiple choice)
@@ -28,7 +29,7 @@ badge, and the **Level** and **Type** filters pick out HL questions and design c
 
 Each Paper 1 question is a **stand-alone question** (one item) or a **set** of 2–10 items on one case study. An item
 is a stem with four options A–D, sometimes with statements I, II and III to combine ("I and II only"). The
-one-button paper picks at least five (SL) or seven (HL) stand-alone questions and fills the rest with sets so the
+**Auto-build** button picks at least five (SL) or seven (HL) stand-alone questions and fills the rest with sets so the
 total is exactly 30 or 40; HL papers may use SL questions and need at least eight items on HL content
 (`singles_min` and `hl_min_marks` in `FORMATS`, `site/app.js`). The PDF and Word files end with a compact
 **answer key** ("1. B, 8a. C …", as in the specimen) when **Include answer key** is ticked. Each item's explanation
@@ -134,7 +135,10 @@ the site has rebuilt with the new statuses. Rejected questions are hidden (tick 
 restore them), and their reasons are given to Gemini so it learns what the department doesn't want. Nobody needs
 to open the Drive folder, and the website can only change a question's status, never its text or files.
 
-**Generate questions…** (top right) asks for 1–5 new questions now. Choose what to base them on:
+**Generate questions…** (top right) asks for 1–5 new questions now. First choose **What to write**: **Paper 1**
+(multiple choice: a set of 3–9 questions on a case study, or a stand-alone question), **Paper 2** (a 6- or 10-mark
+question, or an HL design challenge), or **Either** (the generator fills the bank's biggest gap); and SL or HL. It
+starts on the paper and level chosen above **Your paper**. Then choose what to base them on:
 - **A past-paper case study** (the usual way): optionally name one, or let the generator pick.
 - **A product photo**: upload a photo of any product. Gemini looks at it and writes the case study around that
   product, and the photo is printed in the question as **Figure 1** (saved as `photo.jpg` beside
@@ -143,9 +147,7 @@ to open the Drive folder, and the website can only change a question's status, n
   across, roughly 45 KB) before sending it, because GitHub limits how much a website can send when it starts a
   job. That is plenty for Gemini and for a printed figure about 9 cm wide.
 
-Either way you can also choose the **type** (Paper 2: *SL question*, *HL question* or *HL design challenge*;
-Paper 1: an *SL* or *HL multiple-choice set*, with the number of questions in it, or an *SL* or *HL stand-alone
-multiple-choice question*), **marks**,
+Either way you can also choose the number of questions in a Paper 1 set, the **marks** of a Paper 2 question,
 **difficulty**, up to 3 **command terms** (each must start at least one part) and up to 4 **syllabus statements**
 (HL topics are marked HL). A design challenge always has the same marks and command terms, so those options are
 hidden for it, and multiple-choice questions have no command terms. HL questions are shown the IB HL specimen (Drive

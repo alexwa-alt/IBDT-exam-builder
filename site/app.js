@@ -1,4 +1,4 @@
-// DT practice-paper builder: login, filters, question cards, paper list and the specimen-style paper button.
+// DT practice-paper builder: login, filters, question cards, paper list and the Auto-build button.
 'use strict';
 
 // Unit names, once the department has them, e.g. {1: 'Design fundamentals', 4: 'Packaging'}.
@@ -11,7 +11,8 @@ const LEVEL_NAMES = { SL: 'SL', HL: 'HL' };
 const KINDS = { short: 'Short question', challenge: 'Design challenge', mcq: 'Multiple choice',
                 'mcq-set': 'Multiple-choice set' };
 const PAPERS = { 1: 'Paper 1', 2: 'Paper 2' };
-// Paper formats the "specimen-style" button can build (from the IB specimen papers, first assessment 2027).
+// Paper formats the Auto-build button can build, following the layout of the IB specimen papers (first assessment
+// 2027): the papers the IB published to show what future papers will look like.
 // HL Paper 2 uses SL and HL questions, but at least hl_min of its short questions must cite HL-only content
 // (the specimen has four), then ends with one 30-mark design challenge (questions 8-10).
 const FORMATS = {
@@ -147,6 +148,7 @@ async function enter() {
   $('bank-info').textContent = `${live} question${live === 1 ? '' : 's'} in the bank` +
     (built ? ` · updated ${built}` : '');
   buildFilters();
+  showPaperFilter();
   $('login').hidden = true;
   $('app').hidden = false;
   refresh();
@@ -417,7 +419,7 @@ function move(i, d) {
 function renderPaper() {
   const list = $('paper-list');
   if (!paper.length) {
-    list.replaceChildren(el('li', { class: 'empty', text: 'No questions yet. Add questions from the list, or build a specimen-style paper.' }));
+    list.replaceChildren(el('li', { class: 'empty', text: 'No questions yet. Add questions from the list, or press Auto-build.' }));
   } else {
     const qs = paper.map(id => byId.get(id));
     const firsts = DTPaper.firstNumbers(qs);
@@ -461,15 +463,23 @@ function showSwitches() {
 
 function showFormat() {
   const f = FORMATS[formatKey()];
-  $('specimen').textContent = `Build a specimen-style ${f.label}`;
-  $('specimen-hint').textContent = f.hint;
+  $('auto-build').textContent = `Auto-build an ${f.label}`;      // "an SL", "an HL": read as letters
+  $('auto-build-hint').textContent = f.hint;
   $('include-ms-label').lastChild.textContent = paperNo === 1 ? ' Include answer key' : ' Include markscheme';
+}
+
+// The Paper filter follows the Paper 1 / Paper 2 switch, so the list shows the questions that can go on the paper.
+// (Staff can still untick it, or press Clear all, to see every question.)
+function showPaperFilter() {
+  F.paper = new Set([String(paperNo)]);
+  document.querySelectorAll('#f-paper input[type=checkbox]').forEach(i => { i.checked = i.value === String(paperNo); });
 }
 
 function setFormat(level, number) {
   const before = paper, beforeLevel = paperLevel, beforeNo = paperNo;
   paperLevel = level; paperNo = number;
   store.set(LEVEL_KEY, level); store.set(PAPER_NO_KEY, number);
+  if (number !== beforeNo) { showPaperFilter(); refresh(); }
   const removed = paper.filter(id => !fitsPaper(byId.get(id)));
   if (removed.length) {
     paper = paper.filter(id => fitsPaper(byId.get(id))); savePaper();
@@ -501,7 +511,7 @@ function restore(list) {
   paper = list.filter(id => byId.has(id)); savePaper(); renderPaper(); syncCards(); setMsg('paper-msg', '');
 }
 
-// ------------------------------------------------------------------ specimen-style paper
+// ------------------------------------------------------------------ Auto-build
 const count = (n, word) => `${n <= 10 ? NUMBER_WORDS[n] : n} ${word} question${n === 1 ? '' : 's'}`;
 
 function shuffle(a) {
@@ -515,7 +525,7 @@ function shuffle(a) {
 const inSlot = (q, s) => q.kind === s.kind && q.marks === s.marks;
 const slotWord = s => s.kind === 'challenge' ? 'design-challenge' : (MARK_WORDS[s.marks] || `${s.marks}-mark`);
 
-function chooseSpecimen(pool, format) {
+function chooseP2(pool, format) {
   const missing = [];
   for (const s of format.slots) {
     const n = pool.filter(q => inSlot(q, s)).length;
@@ -635,10 +645,10 @@ function chooseP1(pool, format) {
   return { ids: ordered.map(q => q.id), overlap: pick.overlap };
 }
 
-$('specimen').onclick = () => {
+$('auto-build').onclick = () => {
   const format = FORMATS[formatKey()];
   const pool = bank.filter(q => matches(q) && q.paper === format.paper && fitsPaper(q));
-  const result = format.paper === 1 ? chooseP1(pool, format) : chooseSpecimen(pool, format);
+  const result = format.paper === 1 ? chooseP1(pool, format) : chooseP2(pool, format);
   if (result.missing) {
     const text = result.missing.join('; ');
     setMsg('paper-msg', `Can't build a full ${format.label}: ${text}. Try widening the filters.`, 'bad');

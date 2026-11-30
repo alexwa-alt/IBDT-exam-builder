@@ -95,8 +95,8 @@
           <label><input type="radio" name="paper-no" value="2" checked> Paper 2</label>
         </div>
       </div>
-      <button type="button" class="primary wide" id="specimen">Build a specimen-style paper</button>
-      <p class="hint" id="specimen-hint">Picks five 6-mark and two 10-mark questions from the filtered list (50 marks).</p>
+      <button type="button" class="primary wide" id="auto-build">Auto-build a paper</button>
+      <p class="hint" id="auto-build-hint">Picks five 6-mark and two 10-mark questions from the filtered list (50 marks).</p>
       <p id="paper-msg" class="msg" role="status"></p>
       <ol id="paper-list" class="paper-list"></ol>
       <p id="paper-total" class="total"></p>
@@ -138,8 +138,29 @@
     <div class="viewer-head"><h2>Generate questions with Gemini</h2>
       <button type="button" id="gen-close" aria-label="Close">✕</button></div>
     <div class="gen-body">
-      <p class="hint">Gemini writes new SL or HL Paper 2 questions. They are checked automatically and added as
-        <b>drafts</b>, marked AI-written, for review.</p>
+      <p class="hint">Gemini writes new Paper 1 (multiple-choice) or Paper 2 questions. They are checked automatically
+        and added as <b>drafts</b>, marked AI-written, for review.</p>
+      <fieldset class="gen-what"><legend>What to write</legend>
+        <div class="gen-choice" role="radiogroup" aria-label="Paper">
+          <label><input type="radio" name="gen-paper" value="1"> Paper 1<span class="muted"> multiple choice</span></label>
+          <label><input type="radio" name="gen-paper" value="2" checked> Paper 2<span class="muted"> written answers</span></label>
+          <label><input type="radio" name="gen-paper" value=""> Either<span class="muted"> fill the bank's gaps</span></label>
+        </div>
+        <div class="gen-choice" id="gen-level-row" role="radiogroup" aria-label="Level">
+          <label><input type="radio" name="gen-level" value="SL" checked> SL</label>
+          <label><input type="radio" name="gen-level" value="HL"> HL</label>
+        </div>
+        <div class="gen-choice" id="gen-p1-row" role="radiogroup" aria-label="Paper 1 question type" hidden>
+          <label><input type="radio" name="gen-p1kind" value="mcq-set" checked> A set on a case study<span class="muted"> 3–9 questions, like Paper 1's later questions</span></label>
+          <label><input type="radio" name="gen-p1kind" value="mcq"> A stand-alone question<span class="muted"> like Paper 1's first questions</span></label>
+        </div>
+        <div class="gen-choice" id="gen-p2-row" role="radiogroup" aria-label="Paper 2 question type">
+          <label><input type="radio" name="gen-p2kind" value="short" checked> A 6- or 10-mark question</label>
+          <label id="gen-challenge-option"><input type="radio" name="gen-p2kind" value="challenge"> A design challenge<span class="muted"> HL only, 30 marks</span></label>
+        </div>
+        <input type="hidden" name="gen-type" id="gen-type" value="SL">
+        <p class="hint" id="gen-type-hint" hidden></p>
+      </fieldset>
       <fieldset class="gen-mode"><legend>Base the questions on</legend>
         <div class="checks">
           <label class="check"><input type="radio" name="gen-mode" value="case" checked> A past-paper case study</label>
@@ -167,15 +188,8 @@
       <fieldset><legend>Options</legend>
         <p class="hint">All optional. Anything left blank is chosen to fill the bank's biggest gaps.</p>
         <div class="gen-row">
-          <label class="field">How many <select name="gen-count"><option>1</option><option>2</option>
+          <label class="field"><span id="gen-count-label">How many</span> <select name="gen-count"><option>1</option><option>2</option>
             <option>3</option><option>4</option><option>5</option></select></label>
-          <label class="field">Type <select name="gen-type" id="gen-type"><option value="">Any</option>
-            <optgroup label="Paper 2"><option value="SL">SL question</option><option value="HL">HL question</option>
-            <option value="HL-challenge">HL design challenge</option></optgroup>
-            <optgroup label="Paper 1 (multiple choice)"><option value="SL-mcq-set">SL multiple-choice set</option>
-            <option value="HL-mcq-set">HL multiple-choice set</option>
-            <option value="SL-mcq">SL stand-alone multiple-choice question</option>
-            <option value="HL-mcq">HL stand-alone multiple-choice question</option></optgroup></select></label>
           <label class="field" id="gen-set-field" hidden>Questions in the set <select name="gen-set-size">
             <option value="">Any</option><option>3</option><option>4</option><option>5</option><option>6</option>
             <option>7</option><option>8</option><option>9</option></select></label>
@@ -185,7 +199,6 @@
             <option value="1">1 Foundation</option><option value="2">2 Standard</option>
             <option value="3">3 Challenging</option></select></label>
         </div>
-        <p class="hint" id="gen-type-hint" hidden></p>
         <div class="field" id="gen-terms-field">Command terms <span class="muted" id="gen-terms-count">(up to 3; each starts at least one part)</span>
           <div class="checks gen-terms" id="gen-terms"></div></div>
         <div class="field">Syllabus statements <span class="muted" id="gen-statements-count">(up to 4)</span>
