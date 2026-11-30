@@ -66,8 +66,10 @@ jobs:
       - name: Write questions with Gemini
         id: gen
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_API_KEY2: ${{ secrets.GEMINI_API_KEY2 }}   # optional backup key
+          # The paid key is only given to runs started by staff (website or Run workflow), never to the nightly
+          # scheduled run, which uses the free key alone (and --free-only below makes sure of it).
+          GEMINI_API_KEY: ${{ github.event_name != 'schedule' && secrets.GEMINI_API_KEY || '' }}
+          GEMINI_API_KEY2: ${{ secrets.GEMINI_API_KEY2 }}   # free-tier key
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}   # optional: save files as you (README)
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
@@ -82,9 +84,7 @@ jobs:
           CASE_STUDY: ${{ inputs.case_study }}
           COMMAND_TERMS: ${{ inputs.command_terms }}
           PHOTO: ${{ inputs.photo }}           # read by generate.py itself (too long for a command-line argument)
-          # Nightly (scheduled) runs try the free key first and move to the paid key if it is busy; requests from
-          # the staff site (and runs started by hand) use the paid key first.
-          FREE_FIRST: ${{ github.event_name == 'schedule' }}
+          FREE_ONLY: ${{ github.event_name == 'schedule' }}
         run: |
           args=(--count "$COUNT")
           [ -n "$LEVEL" ] && args+=(--level "$LEVEL")
@@ -95,7 +95,7 @@ jobs:
           [ -n "$CASE_STUDY" ] && args+=(--case-study "$CASE_STUDY")
           [ -n "$COMMAND_TERMS" ] && args+=(--command-terms "$COMMAND_TERMS")
           [ -n "$REQUEST" ] && args+=(--request "$REQUEST")
-          [ "$FREE_FIRST" = "true" ] && args+=(--free-first)
+          [ "$FREE_ONLY" = "true" ] && args+=(--free-only)
           python scripts/generator/generate.py "${args[@]}"
 
       # Runs after nightly runs too: GitHub often starts scheduled runs hours late (after the 02:17 build), so
