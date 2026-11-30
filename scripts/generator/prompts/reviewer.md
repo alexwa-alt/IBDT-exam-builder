@@ -16,6 +16,8 @@ CHECKLIST (answer each one honestly)
 3. Every table is referred to by number in a part and actually changes the answer (not decoration).
 4. Every part needs the stimulus; every answer is supportable from the stimulus plus $level_name syllabus knowledge.
 5. Each part genuinely assesses the statements it cites (compare with the statement wording above).
+   The target statements are the main focus, not a limit: a part may also cite other valid statements it
+   genuinely assesses, and not every target statement needs its own part. Don't reject a draft for that.
 6. Markscheme: more marking points than marks; points are technically correct; alternative valid answers are
    included; notes say what full marks need for 3-4 mark parts; Evaluate has strengths, limitations and an
    example conclusion.

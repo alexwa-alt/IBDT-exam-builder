@@ -17,6 +17,9 @@ CHECKLIST (answer each one honestly, for every item)
    The answers are spread across A–D.
 5. Each item genuinely assesses the statements it cites (compare with the statement wording above), using the
    2027 syllabus terms.
+   The target statements are the main focus, not a limit: an item may also cite other valid statements it
+   genuinely assesses, and a statement may be assessed by more than one item (or by none, if the others
+   cover the topic well). Don't reject a draft for that.
 6. $level_check
 7. The difficulty matches the target, and the explanations are correct.
 8. Product facts are plausible and not misleading; numbers in tables are internally consistent.
