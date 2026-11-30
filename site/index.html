@@ -49,6 +49,8 @@
         <select id="f-taught"></select>
       </label>
       <p class="hint">Shows questions whose syllabus content is all taught by the end of that term.</p>
+      <fieldset><legend>Level</legend><div id="f-level" class="checks"></div></fieldset>
+      <fieldset><legend>Type</legend><div id="f-kind" class="checks"></div></fieldset>
       <fieldset><legend>Row</legend><div id="f-rows" class="checks"></div></fieldset>
       <fieldset><legend>Marks</legend><div id="f-marks" class="checks"></div></fieldset>
       <fieldset><legend>Difficulty</legend><div id="f-difficulty" class="checks"></div></fieldset>
@@ -82,8 +84,12 @@
         <p id="review-msg" class="msg" role="status"></p>
       </section>
       <div class="panel-head"><h2>Your paper</h2><button type="button" class="link" id="clear-paper">Clear</button></div>
+      <div class="level-switch" role="radiogroup" aria-label="Paper level">
+        <label><input type="radio" name="paper-level" value="SL" checked> SL Paper 2</label>
+        <label><input type="radio" name="paper-level" value="HL"> HL Paper 2</label>
+      </div>
       <button type="button" class="primary wide" id="specimen">Build a specimen-style paper</button>
-      <p class="hint">Picks five 6-mark and two 10-mark questions from the filtered list (50 marks).</p>
+      <p class="hint" id="specimen-hint">Picks five 6-mark and two 10-mark questions from the filtered list (50 marks).</p>
       <p id="paper-msg" class="msg" role="status"></p>
       <ol id="paper-list" class="paper-list"></ol>
       <p id="paper-total" class="total"></p>
@@ -125,7 +131,7 @@
     <div class="viewer-head"><h2>Generate questions with Gemini</h2>
       <button type="button" id="gen-close" aria-label="Close">✕</button></div>
     <div class="gen-body">
-      <p class="hint">Gemini writes new SL Paper 2 questions. They are checked automatically and added as
+      <p class="hint">Gemini writes new SL or HL Paper 2 questions. They are checked automatically and added as
         <b>drafts</b>, marked AI-written, for review.</p>
       <fieldset class="gen-mode"><legend>Base the questions on</legend>
         <div class="checks">
@@ -156,13 +162,17 @@
         <div class="gen-row">
           <label class="field">How many <select name="gen-count"><option>1</option><option>2</option>
             <option>3</option><option>4</option><option>5</option></select></label>
-          <label class="field">Marks <select name="gen-marks"><option value="">Any</option><option>6</option>
+          <label class="field">Type <select name="gen-type" id="gen-type"><option value="">Any</option>
+            <option value="SL">SL question</option><option value="HL">HL question</option>
+            <option value="HL-challenge">HL design challenge</option></select></label>
+          <label class="field" id="gen-marks-field">Marks <select name="gen-marks"><option value="">Any</option><option>6</option>
             <option>10</option></select></label>
           <label class="field">Difficulty <select name="gen-difficulty"><option value="">Any</option>
             <option value="1">1 Foundation</option><option value="2">2 Standard</option>
             <option value="3">3 Challenging</option></select></label>
         </div>
-        <div class="field">Command terms <span class="muted" id="gen-terms-count">(up to 3; each starts at least one part)</span>
+        <p class="hint" id="gen-type-hint" hidden></p>
+        <div class="field" id="gen-terms-field">Command terms <span class="muted" id="gen-terms-count">(up to 3; each starts at least one part)</span>
           <div class="checks gen-terms" id="gen-terms"></div></div>
         <div class="field">Syllabus statements <span class="muted" id="gen-statements-count">(up to 4)</span>
           <input type="search" id="gen-statement-search" placeholder="Search, e.g. A2.1 or ergonomics"

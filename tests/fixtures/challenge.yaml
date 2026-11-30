@@ -1,0 +1,134 @@
+id: market-stall-shade
+title: Market stall shade canopy
+level: HL
+paper: 2
+type: design-challenge
+marks: 30
+difficulty: 2
+status: draft
+source:
+  type: original
+  note: Fictional context written to test the design-challenge format.
+figure_rights: original
+stimulus:
+- text: Street-food traders at a riverside night market cook under small canopies. In the hot season the
+    canopies trap heat and smoke, and in the wet season sudden storms tear them from their frames. The
+    market committee wants a shared shade canopy that traders can put up and take down each evening.
+- text: The market runs from 16:00 until midnight on a paved riverside path about 4 m wide. Each trader rents a
+    pitch 2.5 m wide and brings a folding table, a gas burner or cool box, and their stock on a hand cart.
+    There is no storage on site, so everything must fit on the cart at the end of the night. Most traders work
+    alone, and many are older adults who cannot lift heavy loads above head height.
+- bullets:
+  - The path has drainage channels every 3 m, so frames cannot be fixed to the ground.
+  - The committee has a budget for 40 canopies and wants them to last at least five years.
+  - Lighting is battery-powered; there is no mains electricity.
+  - The canopies must look tidy and similar, as the market is promoted to tourists.
+- text: Last season, a storm blew three canopies into the river and two traders were injured by falling poles.
+    The committee interviewed traders about what they need from a new design and summarized their answers in
+    Table 1. It has also collected information on two products that are already sold to market traders.
+- table:
+    caption: 'Table 1: What three traders told the committee'
+    widths_mm: [32, 129]
+    rows:
+    - [Trader, Needs]
+    - [Noodle seller, Smoke must escape upwards; set up in under 10 minutes by one person]
+    - [Fruit seller, Shade over a 2 m by 2 m table from 16:00 until dark]
+    - [Drinks seller, Somewhere to hang a light; must not blow over in gusts of 50 km/h]
+- note: Data written for this practice paper.
+questions:
+- heading: Product analysis
+  stimulus:
+  - text: The committee is considering two existing products. Product 1 is a steel-framed gazebo with a
+      polyester roof. It folds into a bag 1.4 m long, has four weighted feet and takes two people about 8 minutes
+      to put up. Product 2 is a bamboo frame with a woven palm-leaf roof, tied with rope at each joint. It is
+      light and cheap, but the roof must be replaced every year and the joints loosen when it is put up and taken
+      down often.
+  parts:
+  - label: ''
+    marks: 6
+    command_term: Analyse
+    syllabus: [C3.1.1, B1.1.1]
+    question: Analyse the strengths and weaknesses of Product 1 and Product 2 for the traders in Table 1.
+    answer_space:
+      table:
+        columns: [Strengths, Weaknesses]
+        rows: [Product 1, Product 2]
+        height_mm: 34
+    answers:
+    - 'Product 1 strength: the steel frame is stiff and resists gusts'
+    - 'Product 1 weakness: the polyester roof traps heat and smoke'
+    - 'Product 2 strength: the woven roof lets smoke escape'
+    - 'Product 2 weakness: palm leaves degrade in the wet season'
+    - 'Product 2 strength: bamboo is light, so one person can set it up'
+    - 'Product 1 weakness: the gazebo takes two people to erect'
+    - 'Product 2 weakness: the bamboo joints loosen over repeated use'
+    notes: Award [1] for each relevant strength or weakness linked to Table 1, up to [3] per product.
+- heading: Analyse the challenge
+  parts:
+  - label: ''
+    marks: 6
+    command_term: Construct
+    syllabus: [B2.1.1]
+    question: Construct a problem statement for the shared shade canopy that summarizes the traders' needs and
+      your design intentions.
+    answer_space: {lines: 12}
+    answers:
+    - identifies the users (night-market traders)
+    - states the need for shade and smoke ventilation
+    - states the setting-up time and one-person constraint
+    - states the wind-loading constraint (50 km/h gusts)
+    - states the design intention (a demountable shared canopy)
+    - refers to the wet-season durability requirement
+    - is concise and does not propose a solution
+    notes: Award [1] for each relevant element of the problem statement up to [6].
+- heading: Specify, design and evaluate
+  parts:
+  - label: a
+    marks: 5
+    command_term: Construct
+    syllabus: [B2.1.2]
+    question: Construct design specifications for the canopy, giving essential and desirable criteria.
+    answer_space:
+      table:
+        columns: [Essential criteria, Desirable criteria]
+        rows: [Function, Safety, Size, Materials, Environment]
+        height_mm: 18
+    answers:
+    - 'Function: shades a 2 m by 2 m table (essential)'
+    - 'Safety: stable in 50 km/h gusts (essential)'
+    - 'Size: packs into a space under the table (desirable)'
+    - 'Materials: weather-resistant roof (essential)'
+    - 'Environment: uses renewable materials (desirable)'
+    - 'Function: hook for a light (desirable)'
+    notes: Award [1] for each relevant criterion correctly placed as essential or desirable, up to [5].
+  - label: b
+    marks: 5
+    command_term: Design
+    syllabus: [B2.1.3, A3.2.1]
+    question: Design a shade canopy for the night market. Use a labelled, annotated drawing.
+    answer_space: {box_mm: 150}
+    answers:
+    - frame resists wind loads (bracing or guy lines shown)
+    - roof vents allow smoke to escape
+    - one-person assembly method shown
+    - dimensions cover a 2 m by 2 m table
+    - materials labelled and justified
+    - annotation of the light hook
+    notes: Award [1] for each feature that meets a specification, up to [5].
+  - label: c
+    marks: 8
+    command_term: Evaluate
+    syllabus: [C3.1.2, A3.2.1]
+    question: Evaluate how well your design would meet the needs of the traders in Table 1.
+    answers:
+    - '<b>Strength:</b> the vented roof meets the noodle seller''s need'
+    - '<b>Strength:</b> the braced frame resists gusts'
+    - '<b>Limitation:</b> the canopy may take longer than 10 minutes to erect'
+    - '<b>Limitation:</b> the roof fabric may degrade in the wet season'
+    - '<b>Strength:</b> the shade covers the fruit table'
+    - '<b>Limitation:</b> a shared canopy may not suit every stall size'
+    - '<b>Strength:</b> the light hook meets the drinks seller''s need'
+    - '<b>Limitation:</b> cost per trader is not known'
+    - '<b>Conclusion:</b> the design meets most needs if set-up time is tested'
+    notes: To gain [8] the response must cover all three traders, give strengths and limitations and reach a
+      supported conclusion. Award [5 max] for a one-sided response.

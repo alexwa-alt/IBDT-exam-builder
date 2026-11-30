@@ -7,13 +7,25 @@ const DIFFICULTY = { 1: 'Foundation', 2: 'Standard', 3: 'Challenging' };
 const SOURCE_TYPES = { 'original': 'Original', 'past-paper case study': 'Past-paper case study' };
 const STATUS = { draft: 'Draft', reviewed: 'Reviewed', published: 'Published', rejected: 'Rejected' };
 const ORIGIN = { staff: 'Staff', ai: 'AI (Gemini)' };
-// Paper formats the "specimen-style" button can build. Add HL Paper 2 here later.
+const LEVEL_NAMES = { SL: 'SL', HL: 'HL' };
+const KINDS = { short: 'Short question', challenge: 'Design challenge' };
+// Paper formats the "specimen-style" button can build (from the IB specimen papers, first assessment 2027).
+// HL Paper 2 uses SL and HL questions, but at least hl_min of its short questions must cite HL-only content
+// (the specimen has four), then ends with one 30-mark design challenge (questions 8-10).
 const FORMATS = {
-  'SL-2': { label: 'SL Paper 2', level: 'SL', paper: 2, slots: [{ marks: 6, count: 5 }, { marks: 10, count: 2 }] },
+  'SL-2': { label: 'SL Paper 2', level: 'SL', paper: 2,
+            slots: [{ kind: 'short', marks: 6, count: 5 }, { kind: 'short', marks: 10, count: 2 }],
+            hint: 'Picks five 6-mark and two 10-mark questions from the filtered list (50 marks, 1 hour 30 minutes).' },
+  'HL-2': { label: 'HL Paper 2', level: 'HL', paper: 2, hl_min: 3,
+            slots: [{ kind: 'short', marks: 6, count: 5 }, { kind: 'short', marks: 10, count: 2 },
+                    { kind: 'challenge', marks: 30, count: 1 }],
+            hint: 'Picks five 6-mark and two 10-mark questions (at least three with HL content) and one design ' +
+                  'challenge from the filtered list (80 marks, 2 hours 30 minutes).' },
 };
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const MARK_WORDS = { 6: 'six-mark', 10: 'ten-mark' };
 const PAPER_KEY = 'dt-paper-v1';
+const LEVEL_KEY = 'dt-paper-level';
 
 const $ = id => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -35,15 +47,21 @@ const store = {
 
 let bank = [], byId = new Map(), syllabus = null;
 let paper = [];
+let paperLevel = 'SL';   // the paper being built: 'SL' (SL questions only) or 'HL' (SL and HL questions)
 const F = {   // current filters; each Set holds ticked options (empty = no restriction)
   text: '', taught: '', rows: new Set(), marks: new Set(), difficulty: new Set(), terms: new Set(),
   units: new Set(), source: new Set(), status: new Set(), statements: new Set(), origin: new Set(),
+  level: new Set(), kind: new Set(),
 };
 const GROUPS = {   // how each checkbox group reads a question (a question may have several values)
   rows: q => q.rows, marks: q => [q.marks], difficulty: q => [q.difficulty], terms: q => q.command_terms,
   units: q => q.units, source: q => [q.sourceType], status: q => [q.status], statements: q => q.statements,
-  origin: q => [q.generated ? 'ai' : 'staff'],
+  origin: q => [q.generated ? 'ai' : 'staff'], level: q => [q.level], kind: q => [q.kind],
 };
+// Whether a question can go on the current paper: SL papers take SL short questions only.
+const fitsPaper = q => paperLevel === 'HL' || (q.level === 'SL' && q.kind === 'short');
+const whyNot = q => (q.kind === 'challenge' ? 'Design challenges are for HL Paper 2' : 'HL question') +
+  ': switch the paper to HL to add it';
 
 // ------------------------------------------------------------------ login
 async function start() {
@@ -99,9 +117,12 @@ async function enter() {
   syllabus = syl;
   bank = questions.filter(q => tags[q.id]).map(q => ({
     ...q, ...tags[q.id], sourceType: (q.source && q.source.type) || 'original',
+    kind: tags[q.id].kind || q.kind || 'short', level: q.level || tags[q.id].level || 'SL',
   })).sort((a, b) => a.title.localeCompare(b.title));
   byId = new Map(bank.map(q => [q.id, q]));
   paper = (store.get(PAPER_KEY) || []).filter(id => byId.has(id));
+  paperLevel = store.get(LEVEL_KEY) === 'HL' || paper.some(id => !fitsPaper(byId.get(id))) ? 'HL' : 'SL';
+  setupLevelSwitch();
 
   const built = Vault.built ? new Date(Vault.built).toLocaleDateString('en-GB',
     { day: 'numeric', month: 'short', year: 'numeric' }) : '';
@@ -159,6 +180,8 @@ function buildFilters() {
   $('f-text').oninput = e => { F.text = e.target.value.trim(); refresh(); };
 
   const rowNames = Object.values(syllabus.rows);
+  fillChecks('f-level', 'level', Object.entries(LEVEL_NAMES).filter(([k]) => bank.some(q => q.level === k)));
+  fillChecks('f-kind', 'kind', bank.some(q => q.kind === 'challenge') ? Object.entries(KINDS) : []);
   fillChecks('f-rows', 'rows', rowNames.map(r => [r, r]));
   fillChecks('f-marks', 'marks', present(q => [q.marks]).sort((a, b) => a - b).map(m => [m, m + ' marks']));
   fillChecks('f-difficulty', 'difficulty', [1, 2, 3].map(d => [d, `${d} ${DIFFICULTY[d]}`]));
@@ -186,7 +209,6 @@ function buildTree() {
   const used = new Set(bank.flatMap(q => q.statements));
   const byTopic = new Map();
   for (const s of syllabus.statements) {
-    if (s.level !== 'SL' && !used.has(s.id)) continue;   // HL-only content isn't in SL questions
     if (!byTopic.has(s.topic)) byTopic.set(s.topic, []);
     byTopic.get(s.topic).push(s);
   }
@@ -195,6 +217,7 @@ function buildTree() {
   for (const [topic, title] of Object.entries(syllabus.topics)) {
     const sts = byTopic.get(topic);
     if (!sts) continue;
+    const hlOnly = sts.every(s => s.level === 'HL');
     const topicBox = el('input', { type: 'checkbox' });
     const boxes = sts.map(s => {
       const label = checkbox('statements', s.id, s.id + ' ' + shorten(s.text, 60), s.text);
@@ -215,7 +238,8 @@ function buildTree() {
     topicBox.addEventListener('click', e => e.stopPropagation());   // ticking doesn't open/close the list
     const count = el('span', { class: 'count', 'data-topic': topic });
     const summary = el('summary', {}, el('label', { class: 'check', onclick: e => e.stopPropagation() },
-      topicBox, el('span', {}, `${topic} ${title} `, count)));
+      topicBox, el('span', {}, `${topic} ${title} `, hlOnly ? el('span', { class: 'tag hl', text: 'HL' }) : null,
+        ' ', count)));
     tree.append(el('details', { class: used.size && sts.some(s => used.has(s.id)) ? '' : 'empty' },
       summary, el('div', { class: 'statements' }, boxes)));
   }
@@ -265,16 +289,22 @@ function card(q) {
   if (observer) observer.observe(preview); else showPreview(preview);
   const badge = q.status !== 'published'
     ? el('span', { class: 'badge ' + q.status, text: STATUS[q.status] || q.status }) : null;
+  const fits = fitsPaper(q);
+  const marks = q.kind === 'challenge' ? `[${q.marks}] · ${q.numbers || 3} questions` : `[${q.marks}]`;
   return el('article', { class: 'card' + (inPaper ? ' in-paper' : ''), 'data-id': q.id },
     preview,
     el('div', { class: 'card-body' },
-      el('div', { class: 'card-title' }, el('h3', { text: q.title }), el('span', { class: 'marks', text: `[${q.marks}]` })),
+      el('div', { class: 'card-title' }, el('h3', { text: q.title }), el('span', { class: 'marks', text: marks })),
       el('div', { class: 'meta' }, `${DIFFICULTY[q.difficulty] || ''} · ${q.rows.join(', ')}`,
         q.taught_by != null ? ` · taught by ${syllabus.terms[q.taught_by]}` : ''),
-      el('div', { class: 'tags' }, badge, typeof Staff !== 'undefined' ? Staff.cardExtras(q) : null, q.sourceType !== 'original' ? el('span', { class: 'tag', text: 'Past-paper case study' }) : null,
+      el('div', { class: 'tags' }, badge,
+        q.level === 'HL' ? el('span', { class: 'tag hl', text: 'HL', title: q.hl_content ? 'Uses HL-only content' : 'HL question' }) : null,
+        q.kind === 'challenge' ? el('span', { class: 'tag challenge', text: 'Design challenge' }) : null,
+        typeof Staff !== 'undefined' ? Staff.cardExtras(q) : null, q.sourceType !== 'original' ? el('span', { class: 'tag', text: 'Past-paper case study' }) : null,
         q.topics.map(t => el('span', { class: 'tag', title: syllabus.topics[t] || '', text: t }))),
       el('div', { class: 'card-actions' },
         el('button', { type: 'button', class: inPaper ? '' : 'primary', text: inPaper ? 'Remove from paper' : 'Add to paper',
+          disabled: !inPaper && !fits, title: !inPaper && !fits ? whyNot(q) : false,
           onclick: () => togglePaper(q.id) }))));
 }
 
@@ -323,6 +353,9 @@ function updateViewerButton() {
   const b = $('viewer-add');
   b.textContent = inPaper ? 'Remove from paper' : 'Add to paper';
   b.className = inPaper ? '' : 'primary';
+  const fits = fitsPaper(byId.get(viewing));
+  b.disabled = !inPaper && !fits;
+  b.title = !inPaper && !fits ? whyNot(byId.get(viewing)) : '';
 }
 $('viewer-toggle').onclick = () => openViewer(viewing, !viewingMs);
 $('viewer-add').onclick = () => { togglePaper(viewing); updateViewerButton(); };
@@ -333,6 +366,7 @@ $('viewer').addEventListener('click', e => { if (e.target === $('viewer')) $('vi
 function savePaper() { store.set(PAPER_KEY, paper); }
 
 function togglePaper(id) {
+  if (!paper.includes(id) && !fitsPaper(byId.get(id))) { setMsg('paper-msg', whyNot(byId.get(id)) + '.', 'bad'); return; }
   paper = paper.includes(id) ? paper.filter(x => x !== id) : paper.concat(id);
   setMsg('paper-msg', '');
   savePaper(); renderPaper(); syncCards();
@@ -343,8 +377,11 @@ function syncCards() {
     const inPaper = paper.includes(c.dataset.id);
     c.classList.toggle('in-paper', inPaper);
     const b = c.querySelector('.card-actions button');
+    const q = byId.get(c.dataset.id), fits = fitsPaper(q);
     b.textContent = inPaper ? 'Remove from paper' : 'Add to paper';
     b.className = inPaper ? '' : 'primary';
+    b.disabled = !inPaper && !fits;
+    b.title = !inPaper && !fits ? whyNot(q) : '';
   });
 }
 
@@ -360,11 +397,14 @@ function renderPaper() {
   if (!paper.length) {
     list.replaceChildren(el('li', { class: 'empty', text: 'No questions yet. Add questions from the list, or build a specimen-style paper.' }));
   } else {
+    const qs = paper.map(id => byId.get(id));
+    const firsts = DTPaper.firstNumbers(qs);
     list.replaceChildren(...paper.map((id, i) => {
-      const q = byId.get(id);
+      const q = qs[i];
       return el('li', {},
-        el('span', { class: 'num', text: `${i + 1}.` }),
-        el('span', {}, el('a', { href: '#', onclick: e => { e.preventDefault(); openViewer(id); }, text: q.title }), ` [${q.marks}]`),
+        el('span', { class: 'num', text: `${DTPaper.numberLabel(firsts[i], q)}.` }),
+        el('span', {}, el('a', { href: '#', onclick: e => { e.preventDefault(); openViewer(id); }, text: q.title }), ` [${q.marks}]`,
+          q.level === 'HL' ? el('span', { class: 'tag hl', text: 'HL' }) : null),
         el('span', { class: 'small-btns' },
           el('button', { type: 'button', title: 'Move up', 'aria-label': `Move ${q.title} up`, disabled: i === 0, onclick: () => move(i, -1), text: '↑' }),
           el('button', { type: 'button', title: 'Move down', 'aria-label': `Move ${q.title} down`, disabled: i === paper.length - 1, onclick: () => move(i, 1), text: '↓' }),
@@ -372,10 +412,43 @@ function renderPaper() {
     }));
   }
   const marks = paper.reduce((s, id) => s + byId.get(id).marks, 0);
+  const n = paper.reduce((s, id) => s + DTPaper.numbersIn(byId.get(id)), 0);
   $('paper-total').textContent = paper.length
-    ? `${paper.length} question${paper.length === 1 ? '' : 's'} · ${marks} marks · ${DTPaper.duration(marks)}`
+    ? `${FORMATS[paperLevel + '-2'].label} · ${n} question${n === 1 ? '' : 's'} · ${marks} marks · ${DTPaper.duration(marks, paperLevel)}`
     : '';
   $('download').disabled = $('download-word').disabled = !paper.length;
+}
+
+// SL / HL switch above the paper list.
+function setupLevelSwitch() {
+  const radios = document.querySelectorAll('input[name=paper-level]');
+  radios.forEach(r => {
+    r.checked = r.value === paperLevel;
+    r.onchange = () => { if (r.checked) setLevel(r.value); };
+  });
+  showFormat();
+}
+
+function showFormat() {
+  const f = FORMATS[paperLevel + '-2'];
+  $('specimen').textContent = `Build a specimen-style ${f.label}`;
+  $('specimen-hint').textContent = f.hint;
+}
+
+function setLevel(level) {
+  const before = paper, beforeLevel = paperLevel;
+  paperLevel = level;
+  store.set(LEVEL_KEY, level);
+  const removed = paper.filter(id => !fitsPaper(byId.get(id)));
+  if (removed.length) {
+    paper = paper.filter(id => fitsPaper(byId.get(id))); savePaper();
+    setMsg('paper-msg', `Removed ${removed.length} HL question${removed.length === 1 ? '' : 's'}: an SL paper ` +
+      'has SL questions only.', '', { label: 'Undo', run: () => { setLevel(beforeLevel); restore(before);
+        document.querySelectorAll('input[name=paper-level]').forEach(r => { r.checked = r.value === beforeLevel; }); } });
+  } else {
+    setMsg('paper-msg', '');
+  }
+  showFormat(); renderPaper(); syncCards();
 }
 
 function setMsg(id, text, kind, action) {
@@ -406,51 +479,71 @@ function shuffle(a) {
 }
 
 // Choose questions for each slot from the pool, keeping topic overlap low. Returns {ids} or {missing}.
+// A slot is {kind, marks, count}. format.hl_min short questions must cite HL-only content (HL papers).
+const inSlot = (q, s) => q.kind === s.kind && q.marks === s.marks;
+const slotWord = s => s.kind === 'challenge' ? 'design-challenge' : (MARK_WORDS[s.marks] || `${s.marks}-mark`);
+
 function chooseSpecimen(pool, format) {
   const missing = [];
   for (const s of format.slots) {
-    const n = pool.filter(q => q.marks === s.marks).length;
+    const n = pool.filter(q => inSlot(q, s)).length;
     if (n < s.count) {
-      const word = MARK_WORDS[s.marks] || `${s.marks}-mark`;
-      missing.push(`${n ? 'only ' : ''}${count(n, word)} match${n === 1 ? 'es' : ''} these filters (${s.count} needed)`);
+      missing.push(`${n ? 'only ' : ''}${count(n, slotWord(s))} match${n === 1 ? 'es' : ''} these filters (${s.count} needed)`);
     }
+  }
+  const hlMin = format.hl_min || 0;
+  const shortSlots = format.slots.filter(s => s.kind === 'short');
+  const hlPool = pool.filter(q => q.hl_content && shortSlots.some(s => inSlot(q, s)));
+  if (hlMin && hlPool.length < hlMin) {
+    missing.push(`${hlPool.length ? 'only ' : ''}${count(hlPool.length, 'short')} with HL content match` +
+                 `${hlPool.length === 1 ? 'es' : ''} these filters (${hlMin} needed)`);
   }
   if (missing.length) return { missing };
 
   // Try many random orders; keep every distinct paper. Then pick at random among the papers whose topic
   // overlap is at most one more than the best, so repeated presses give different (but still varied) papers.
   const papers = new Map();
+  const shortTotal = shortSlots.reduce((t, s) => t + s.count, 0);
   for (let attempt = 0; attempt < 400; attempt++) {
     const chosen = [], topics = new Map();
-    let overlap = 0;
+    let overlap = 0, hl = 0, shortLeft = shortTotal, failed = false;
     for (const s of shuffle(format.slots)) {      // random slot order, so every combination can be reached
-      const options = shuffle(pool.filter(q => q.marks === s.marks));
+      const options = shuffle(pool.filter(q => inSlot(q, s)));
       for (let k = 0; k < s.count; k++) {
+        // Once the remaining short picks are only just enough to reach the HL minimum, they must have HL content.
+        const mustHL = s.kind === 'short' && hlMin - hl >= shortLeft;
         let pick = null, pickScore = Infinity;
         for (const q of options) {
-          if (chosen.includes(q)) continue;
-          const score = q.topics.reduce((t, x) => t + (topics.get(x) || 0), 0);
+          if (chosen.includes(q) || (mustHL && !q.hl_content)) continue;
+          let score = q.topics.reduce((t, x) => t + (topics.get(x) || 0), 0);
+          if (s.kind === 'short' && hl < hlMin && q.hl_content) score -= 0.5;   // reach the minimum early
           if (score < pickScore) { pick = q; pickScore = score; }
         }
-        chosen.push(pick); overlap += pickScore;
+        if (!pick) { failed = true; break; }
+        chosen.push(pick);
+        overlap += pick.topics.reduce((t, x) => t + (topics.get(x) || 0), 0);
         pick.topics.forEach(x => topics.set(x, (topics.get(x) || 0) + 1));
+        if (s.kind === 'short') { shortLeft--; if (pick.hl_content) hl++; }
       }
+      if (failed) break;
     }
+    if (failed || hl < hlMin) continue;
     const key = chosen.map(q => q.id).sort().join(' ');
     if (!papers.has(key) || papers.get(key).overlap > overlap) papers.set(key, { chosen, overlap });
   }
+  if (!papers.size) return { missing: ['the filtered questions cannot make a complete paper'] };
   const all = [...papers.values()];
   const lowest = Math.min(...all.map(p => p.overlap));
   const good = all.filter(p => p.overlap <= lowest + 1);
   const pick = good[Math.floor(Math.random() * good.length)];
-  const slotOrder = q => format.slots.findIndex(s => s.marks === q.marks);   // 6-mark questions first
+  const slotOrder = q => format.slots.findIndex(s => inSlot(q, s));   // 6-mark, 10-mark, then the challenge
   const ordered = pick.chosen.slice().sort((a, b) => slotOrder(a) - slotOrder(b));
   return { ids: ordered.map(q => q.id), overlap: pick.overlap };
 }
 
 $('specimen').onclick = () => {
-  const format = FORMATS['SL-2'];
-  const pool = bank.filter(q => matches(q) && q.level === format.level && q.paper === format.paper);
+  const format = FORMATS[paperLevel + '-2'];
+  const pool = bank.filter(q => matches(q) && q.paper === format.paper && fitsPaper(q));
   const result = chooseSpecimen(pool, format);
   if (result.missing) {
     const text = result.missing.join('; ');
@@ -461,7 +554,7 @@ $('specimen').onclick = () => {
   paper = result.ids; savePaper(); renderPaper(); syncCards();
   const total = paper.reduce((s, id) => s + byId.get(id).marks, 0);
   const note = result.overlap ? ' Some topics appear twice: the filtered bank is too small to avoid it.' : '';
-  setMsg('paper-msg', `Built a ${total}-mark ${format.label}.${note}`, 'good',
+  setMsg('paper-msg', `Built ${/^8/.test(String(total)) || total === 11 || total === 18 ? "an" : "a"} ${total}-mark ${format.label}.${note}`, 'good',
     before.length ? { label: 'Undo', run: () => restore(before) } : null);
 };
 
@@ -486,7 +579,7 @@ async function download(kind) {
   setMsg('pdf-msg', `Preparing the ${f.label}…`);
   try {
     const qs = paper.map(id => byId.get(id));
-    const opts = { questions: qs, level: qs[0].level, paper: qs[0].paper, markscheme: $('include-ms').checked,
+    const opts = { questions: qs, level: paperLevel, paper: qs[0].paper, markscheme: $('include-ms').checked,
       loadImage: n => Vault.bytes(n),
       onProgress: (d, t) => setMsg('pdf-msg', `Preparing the ${f.label}… (${d} of ${t} images)`) };
     const blob = await f.make(opts);

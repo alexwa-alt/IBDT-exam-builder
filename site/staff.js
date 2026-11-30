@@ -17,6 +17,13 @@ const Staff = (() => {
   const MAX_TERMS = 3, MAX_STATEMENTS = 4;       // match scripts/generator/coverage.py
   const BANNED_TERMS = ['Discuss', 'Determine']; // never used in generated questions (extra_checks.py)
   const SL_TOPICS = ['A1.1', 'A2.1', 'A2.2', 'A3.1', 'B1.1', 'B2.1', 'B2.2', 'B3.1', 'C1.1', 'C1.2', 'C2.1', 'C2.2', 'C3.1'];
+  const HL_TOPICS = ['A3.2', 'A3.3', 'A3.4', 'A4.1', 'B3.2', 'B3.3', 'B3.4', 'B4.1', 'C1.3', 'C3.2', 'C4.1'];
+  const TYPE_HINTS = {
+    SL: 'An SL question uses SL content only.',
+    HL: 'An HL question (one of HL questions 1–7) assesses at least one HL-only statement; one is added if you choose none.',
+    'HL-challenge': 'The 30-mark design challenge (HL questions 8–10): product analysis, a problem statement, ' +
+      'design specifications, a design drawing and an evaluation. Its marks and command terms are fixed.',
+  };
   let photo = null;     // {blob, w, h} after shrinking
   let cfg = null;
   let pending = {};     // id -> {status, reason}
@@ -184,12 +191,14 @@ const Staff = (() => {
       `${c.term} `, el('span', { class: 'muted', text: `(${termUse.get(c.term) || 0})` }))));
 
     const groups = [];
-    for (const topic of SL_TOPICS) {
-      const sts = syllabus.statements.filter(x => x.topic === topic && x.level === 'SL');
+    for (const topic of SL_TOPICS.concat(HL_TOPICS)) {
+      const hlTopic = HL_TOPICS.includes(topic);
+      const sts = syllabus.statements.filter(x => x.topic === topic && (hlTopic || x.level === 'SL'));
       if (!sts.length) continue;
       const used = sts.reduce((n, x) => n + (stUse.get(x.id) || 0), 0);
-      groups.push(el('details', { 'data-topic': topic },
-        el('summary', { text: `${topic} ${(syllabus.topics || {})[topic] || ''} (${used})` }),
+      groups.push(el('details', { 'data-topic': topic, 'data-hl': hlTopic ? '1' : null },
+        el('summary', {}, `${topic} ${(syllabus.topics || {})[topic] || ''} `,
+          hlTopic ? el('span', { class: 'tag hl', text: 'HL' }) : null, ` (${used})`),
         ...sts.map(x => el('label', { class: 'check', title: x.text, 'data-search': `${x.id} ${x.text}`.toLowerCase() },
           el('input', { type: 'checkbox', name: 'gen-statement', value: x.id,
             onchange: () => limit($('gen-statements'), MAX_STATEMENTS, $('gen-statements-count'), stText) }),
@@ -197,6 +206,7 @@ const Staff = (() => {
             el('span', { class: 'muted', text: `(${stUse.get(x.id) || 0})` }))))));
     }
     $('gen-statements').replaceChildren(...groups);
+    showType();
     $('gen-statement-search').oninput = e => {
       const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
       for (const d of $('gen-statements').querySelectorAll('details')) {
@@ -209,6 +219,20 @@ const Staff = (() => {
         d.open = words.length > 0 && any;
       }
     };
+  }
+
+  // SL / HL / design challenge: HL topics are offered unless SL is chosen; a challenge has fixed marks and terms.
+  function showType() {
+    const t = $('gen-type').value;
+    $('gen-marks-field').hidden = t === 'HL-challenge';
+    $('gen-terms-field').hidden = t === 'HL-challenge';
+    $('gen-type-hint').hidden = !TYPE_HINTS[t];
+    $('gen-type-hint').textContent = TYPE_HINTS[t] || '';
+    for (const d of $('gen-statements').querySelectorAll('details[data-hl]')) {
+      d.classList.toggle('off', t === 'SL');
+      if (t === 'SL') d.querySelectorAll('input:checked').forEach(i => { i.checked = false; });
+    }
+    limit($('gen-statements'), MAX_STATEMENTS, $('gen-statements-count'), '(up to 4)');
   }
 
   // Shrink a photo to a JPEG of at most PHOTO_MAX_BYTES, as large as possible.
@@ -282,11 +306,13 @@ const Staff = (() => {
       $('gen-photo').focus();
       return;
     }
+    const type = f.elements['gen-type'].value, challenge = type === 'HL-challenge';
     const payload = {
       kind: 'generate', by: name || 'staff', count: Number(f.elements['gen-count'].value) || 1,
-      marks: f.elements['gen-marks'].value || null, difficulty: f.elements['gen-difficulty'].value || null,
+      level: type ? (type === 'SL' ? 'SL' : 'HL') : null, question_type: challenge ? 'challenge' : (type ? 'short' : null),
+      marks: challenge ? null : (f.elements['gen-marks'].value || null), difficulty: f.elements['gen-difficulty'].value || null,
       statements: ticked('gen-statement').join(',') || null,
-      command_terms: ticked('gen-term').join(',') || null,
+      command_terms: challenge ? null : (ticked('gen-term').join(',') || null),
       case_study: isPhoto ? null : (f.elements['gen-case'].value.trim() || null),
     };
     const btn = $('gen-submit');
@@ -341,6 +367,7 @@ const Staff = (() => {
   $('gen-form').addEventListener('submit', generate);
   $('gen-form').querySelectorAll('input[name=gen-mode]').forEach(r => r.addEventListener('change', showMode));
   $('gen-photo').addEventListener('change', choosePhoto);
+  $('gen-type').addEventListener('change', showType);
   $('reject-confirm').onclick = () => {
     const reason = $('reject-reason').value.trim();
     if (!reason) { $('reject-reason').focus(); return; }

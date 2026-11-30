@@ -66,15 +66,9 @@ def photo_caption(text):
     return "Figure 1: " + (t[:1].upper() + t[1:] if t else "The product")
 
 
-def to_question(draft, qid, *, target, case_study, model, photo=None):
-    """draft: schema.Draft (or a dict of the same shape). Returns a dict in FORMAT.md order.
-
-    photo: for a question based on a product photo, {"sha256": ..., "credit": ...}. The photo becomes Figure 1,
-    after the first paragraph of the stimulus, from the file photo.jpg saved beside question.yaml.
-    """
-    d = draft if isinstance(draft, dict) else draft.model_dump()
+def convert_stimulus(blocks):
     stimulus = []
-    for b in d["stimulus"]:
+    for b in blocks or []:
         kind = b.get("kind")
         if kind == "text" and b.get("text"):
             stimulus.append({"text": clean(b["text"])})
@@ -88,19 +82,57 @@ def to_question(draft, qid, *, target, case_study, model, photo=None):
             rows = [r + [""] * (n - len(r)) for r in rows]
             stimulus.append({"table": {"caption": clean(b.get("table_caption") or ""),
                                        "widths_mm": table_widths(rows), "rows": rows}})
+    return stimulus
+
+
+def convert_part(p, single=False):
+    part = {"label": "" if single else str(p["label"]).strip("() ").lower(), "marks": int(p["marks"]),
+            "command_term": p["command_term"].strip().capitalize(),
+            "syllabus": [s.strip() for s in p["syllabus"]],
+            "question": clean(p["question"]), "answers": [clean(a) for a in p["answers"]],
+            "notes": clean(p["notes"])}
+    kind = p.get("answer_kind")
+    if kind == "box":
+        part["answer_space"] = {"box_mm": max(80, min(200, int(p.get("box_height_mm") or 140)))}
+    elif kind == "table" and p.get("table_columns"):
+        table = {"columns": [clean(c) for c in p["table_columns"]]}
+        if p.get("table_rows"):
+            table["rows"] = [clean(r) for r in p["table_rows"]]
+            table["height_mm"] = max(14, min(40, 150 // len(p["table_rows"])))
+        part["answer_space"] = {"table": table}
+    return part
+
+
+def to_question(draft, qid, *, target, case_study, model, photo=None):
+    """draft: schema.Draft or schema.ChallengeDraft (or a dict of the same shape). Returns a dict in FORMAT.md
+    order. A ChallengeDraft (it has "questions") becomes a design challenge: type design-challenge, level HL.
+
+    photo: for a question based on a product photo, {"sha256": ..., "credit": ...}. The photo becomes Figure 1,
+    after the first paragraph of the stimulus, from the file photo.jpg saved beside question.yaml.
+    """
+    d = draft if isinstance(draft, dict) else draft.model_dump()
+    challenge = "questions" in d and d.get("questions") is not None
+    stimulus = convert_stimulus(d["stimulus"])
     if photo:
         fig = {"figure": PHOTO_FILE, "caption": photo_caption(d.get("figure_caption")), "width_mm": PHOTO_WIDTH_MM}
         if photo.get("credit"):
             fig["credit"] = clean(photo["credit"])
         first_text = next((i for i, b in enumerate(stimulus) if "text" in b), -1)
         stimulus.insert(first_text + 1, fig)
-    parts = []
-    for p in d["parts"]:
-        parts.append({"label": str(p["label"]).strip("() ").lower(), "marks": int(p["marks"]),
-                      "command_term": p["command_term"].strip().capitalize(),
-                      "syllabus": [s.strip() for s in p["syllabus"]],
-                      "question": clean(p["question"]), "answers": [clean(a) for a in p["answers"]],
-                      "notes": clean(p["notes"])})
+    if challenge:
+        questions = []
+        for b in d["questions"]:
+            parts = b.get("parts") or []
+            block = {"heading": clean(b.get("heading") or "")}
+            extra = convert_stimulus(b.get("stimulus"))
+            if extra:
+                block["stimulus"] = extra
+            block["parts"] = [convert_part(p, single=len(parts) == 1) for p in parts]
+            questions.append(block)
+        marks = sum(p["marks"] for b in questions for p in b["parts"])
+    else:
+        parts = [convert_part(p) for p in d["parts"]]
+        marks = int(d["marks"])
     if case_study:
         source = {"type": "past-paper case study", "reference": case_study["reference"]}
     else:
@@ -116,11 +148,21 @@ def to_question(draft, qid, *, target, case_study, model, photo=None):
     source["model"] = model
     source["target"] = {"statements": target["statements"], "marks": target["marks"],
                         "difficulty": target["difficulty"]}
+    level = "HL" if challenge else target.get("level", "SL")
+    if level == "HL":
+        source["target"]["level"] = level
     if target.get("command_terms"):
         source["target"]["command_terms"] = list(target["command_terms"])
-    return {"id": qid, "title": clean(d["title"]), "level": "SL", "paper": 2, "marks": int(d["marks"]),
-            "difficulty": int(d["difficulty"]), "status": "draft", "source": source,
-            "figure_rights": "original", "stimulus": stimulus, "parts": parts}
+    q = {"id": qid, "title": clean(d["title"]), "level": level, "paper": 2}
+    if challenge:
+        q["type"] = "design-challenge"
+    q.update({"marks": marks, "difficulty": int(d["difficulty"]), "status": "draft", "source": source,
+              "figure_rights": "original", "stimulus": stimulus})
+    if challenge:
+        q["questions"] = questions
+    else:
+        q["parts"] = parts
+    return q
 
 
 class _Dumper(yaml.SafeDumper):

@@ -1,9 +1,9 @@
 You are an experienced IB Diploma Design Technology examiner writing ORIGINAL practice questions for the
-NEW syllabus (first assessment 2027), Standard Level Paper 2 only. Never use Higher Level content.
+NEW syllabus (first assessment 2027), $paper_line
 
 TASK
 Write one $marks-mark question, difficulty $difficulty (1 foundation, 2 standard, 3 challenging),
-assessing mainly these SL syllabus statements (cite them in the parts; you may also cite other SL statements
+assessing mainly these $level_name syllabus statements (cite them in the parts; you may also cite other statements
 from the list of valid ids if a part genuinely assesses them):
 $statements
 

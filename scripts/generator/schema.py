@@ -39,6 +39,40 @@ class Draft(BaseModel):
         None, description="Only when a product photograph is attached: its caption, starting 'Figure 1: '")
 
 
+class ChallengePart(BaseModel):
+    label: str = Field(description="a, b, c… or an empty string when the question has a single part")
+    marks: int
+    command_term: str
+    syllabus: list[str]
+    question: str
+    answers: list[str]
+    notes: str
+    answer_kind: Literal["lines", "box", "table"] = Field(
+        description="lines (written answer), box (empty box for a drawing) or table (a grid to fill in)")
+    table_columns: Optional[list[str]] = Field(None, description="For answer_kind table: column headings")
+    table_rows: Optional[list[str]] = Field(None, description="For answer_kind table: row labels")
+    box_height_mm: Optional[int] = Field(None, description="For answer_kind box: height, 100-180")
+
+
+class ChallengeQuestion(BaseModel):
+    heading: str = Field(description="e.g. 'Product analysis', 'Analyse the challenge'")
+    stimulus: list[Block] = Field(description="Extra material for this question only (may be empty)")
+    parts: list[ChallengePart]
+
+
+class ChallengeDraft(BaseModel):
+    """The HL Paper 2 design challenge: one scenario, three numbered questions worth 6, 6 and 18 marks."""
+    title: str
+    difficulty: int
+    source_note: str
+    stimulus: list[Block] = Field(description="The shared scenario, printed before the first question")
+    questions: list[ChallengeQuestion]
+    past_paper_images: Optional[str] = Field(
+        None, description="Past-paper images that would improve this question, with page numbers, if any")
+    figure_caption: Optional[str] = Field(
+        None, description="Only when a product photograph is attached: its caption, starting 'Figure 1: '")
+
+
 class Review(BaseModel):
     passed: bool = Field(description="True only if the draft could go to students after small wording edits")
     problems: list[str]
@@ -60,7 +94,16 @@ class CaseStudy(BaseModel):
     data: str = Field(description="Any tables or numerical data in the stimulus, written out as text")
     figures: list[Figure]
     original_questions: list[str] = Field(description="The original question parts, briefly")
-    suits_topics: list[str] = Field(description="New-syllabus SL topic ids this case study could assess")
+    suits_topics: list[str] = Field(description="New-syllabus topic ids (SL or HL) this case study could assess")
+
+
+class TopicsItem(BaseModel):
+    reference: str
+    suits_topics: list[str]
+
+
+class TopicsReply(BaseModel):
+    items: list[TopicsItem]
 
 
 class CaseStudyIndexItem(BaseModel):

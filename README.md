@@ -1,8 +1,23 @@
 # IB Design technology practice-paper builder
 
 A staff-only website for building IB DT practice papers (first assessment 2027). Staff filter a bank of
-questions by syllabus, teaching order, command term and difficulty, pick questions (or press one button for a
-specimen-style SL Paper 2), and download an exam-style PDF with a markscheme.
+questions by syllabus, teaching order, command term, difficulty and level, pick questions (or press one button for a
+specimen-style SL or HL Paper 2), and download an exam-style PDF with a markscheme.
+
+## SL and HL Paper 2
+
+The switch above **Your paper** chooses the paper:
+
+| | SL Paper 2 | HL Paper 2 |
+|---|---|---|
+| Time and marks | 1 hour 30 minutes, 50 marks | 2 hours 30 minutes, 80 marks |
+| Questions 1–7 | five 6-mark and two 10-mark questions (SL only) | five 6-mark and two 10-mark questions, SL or HL, at least three with HL-only content |
+| Questions 8–10 | (none) | one 30-mark **design challenge**: product analysis [6], a problem statement [6], design specifications [5], a design drawing [5] and an evaluation [8] |
+
+Both follow the IB specimen papers. An SL paper can't take HL questions or design challenges (their **Add to paper**
+button is greyed out). Switching from HL to SL takes them off the paper, with an Undo. The number of HL-content
+questions the HL button insists on is `hl_min` in `FORMATS` at the top of `site/app.js`. Cards show an **HL**
+badge, and the **Level** and **Type** filters pick out HL questions and design challenges.
 
 Questions are written as source files (one `question.yaml` per question, see [FORMAT.md](FORMAT.md)) in a
 **staff-only Google Drive folder**. This repository holds **code only**. Question content, figures, rendered
@@ -78,7 +93,9 @@ To change the password, edit the `SITE_PASSWORD` secret and run the workflow aga
 
 ## Gemini question generator
 
-Gemini writes one new SL Paper 2 question every night (and more on demand from the website). Each question is
+Gemini writes one new Paper 2 question every night (and more on demand from the website): an SL question, an HL
+question (which must use HL-only content) or an HL design challenge, whichever the bank is shortest of
+(`target_share` in `generator.yaml`: 60% SL / 40% HL, and 15% of HL questions are design challenges). Each question is
 based on a case study from the old-syllabus past papers, checked by the same rules as the nightly build plus
 stricter ones (`scripts/generator/extra_checks.py`), reviewed by a second Gemini "Head of DT" prompt, and added
 to Drive `questions/` as a **draft** marked **AI-written**. Hand-written questions work exactly as before.
@@ -108,8 +125,11 @@ to open the Drive folder, and the website can only change a question's status, n
   across, roughly 45 KB) before sending it, because GitHub limits how much a website can send when it starts a
   job. That is plenty for Gemini and for a printed figure about 9 cm wide.
 
-Either way you can also choose **marks**, **difficulty**, up to 3 **command terms** (each must start at least
-one part) and up to 4 **syllabus statements**. The number beside each term and statement is how many questions in
+Either way you can also choose the **type** (*SL question*, *HL question* or *HL design challenge*), **marks**,
+**difficulty**, up to 3 **command terms** (each must start at least one part) and up to 4 **syllabus statements**
+(HL topics are marked HL). A design challenge always has the same marks and command terms, so those options are
+hidden for it. HL questions are shown the IB HL specimen (Drive `reference/Specimen Papers 2027 - English 1.pdf`) to
+copy its style; SL questions are shown the SL specimen. The number beside each term and statement is how many questions in
 the bank already use it. Anything left blank is chosen to fill the bank's biggest gaps; when no command terms are
 chosen, Gemini is nudged towards the terms the bank uses least. Questions appear about 10 minutes later.
 
@@ -135,7 +155,11 @@ leaves the browser, so the public Actions page shows only scrambled text.
    with the password can use it, and it can do nothing except start and read workflows in this repository.
    Without it the site works as before, without the Generate and Review buttons.
 5. **Try it.** Actions → **Generate questions** → **Run workflow** (count 1). The run page lists what was added;
-   the full log is in Drive `generation-log/`.
+   the full log is in Drive `generation-log/`. To try HL, type `HL` in **level** (and `challenge` in **kind** for a
+   design challenge).
+6. **HL topics for the case studies (once).** The case-study list was made when only SL topics were offered. Run
+   Actions → **Catalogue case studies** → **Run workflow** with **Only re-tag the saved case studies** ticked. It asks
+   Gemini which SL and HL topics each saved case study suits (a few cheap calls) and keeps everything else.
 
 ### Saving files as you (needed when the bank is in My Drive)
 Google does not let the robot (service) account create new files in a **My Drive** folder ("Service Accounts do
@@ -196,6 +220,6 @@ Then open <http://localhost:8000>. (The login needs `localhost` or `https://`: b
 built-in encryption on secure addresses.)
 
 ## Still to come
-- HL Paper 2 and Paper 1 (multiple choice): add a format to `FORMATS` in `site/app.js` and a cover title in
-  `site/paper.js`.
+- Paper 1 (multiple choice: SL 30 questions in 1 hour, HL 40 questions in 1 hour 30 minutes): a new question format
+  (stem, options A–D and sets of questions on one case study), a Paper 1 / Paper 2 switch and generator prompts.
 - Unit names: fill in `UNIT_NAMES` at the top of `site/app.js`.
