@@ -22,10 +22,10 @@ on:
         description: 'SL or HL (blank = whatever the bank needs most)'
         required: false
       kind:
-        description: 'short (6/10-mark) or challenge (the 30-mark HL design challenge); blank = the bank decides'
+        description: 'short (Paper 2, 6/10 marks), challenge (HL design challenge), mcq (one Paper 1 question) or mcq-set (a Paper 1 set); blank = the bank decides'
         required: false
       marks:
-        description: '6 or 10 (blank = whatever the bank needs most)'
+        description: '6 or 10; for kind mcq-set, the number of questions in the set (2-10). Blank = whatever the bank needs most'
         required: false
       difficulty:
         description: '1, 2 or 3 (blank = whatever the bank needs most)'

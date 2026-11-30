@@ -49,6 +49,7 @@
         <select id="f-taught"></select>
       </label>
       <p class="hint">Shows questions whose syllabus content is all taught by the end of that term.</p>
+      <fieldset><legend>Paper</legend><div id="f-paper" class="checks"></div></fieldset>
       <fieldset><legend>Level</legend><div id="f-level" class="checks"></div></fieldset>
       <fieldset><legend>Type</legend><div id="f-kind" class="checks"></div></fieldset>
       <fieldset><legend>Row</legend><div id="f-rows" class="checks"></div></fieldset>
@@ -84,16 +85,22 @@
         <p id="review-msg" class="msg" role="status"></p>
       </section>
       <div class="panel-head"><h2>Your paper</h2><button type="button" class="link" id="clear-paper">Clear</button></div>
-      <div class="level-switch" role="radiogroup" aria-label="Paper level">
-        <label><input type="radio" name="paper-level" value="SL" checked> SL Paper 2</label>
-        <label><input type="radio" name="paper-level" value="HL"> HL Paper 2</label>
+      <div class="switch-row">
+        <div class="level-switch" role="radiogroup" aria-label="Paper level">
+          <label><input type="radio" name="paper-level" value="SL" checked> SL</label>
+          <label><input type="radio" name="paper-level" value="HL"> HL</label>
+        </div>
+        <div class="level-switch" role="radiogroup" aria-label="Paper">
+          <label><input type="radio" name="paper-no" value="1"> Paper 1</label>
+          <label><input type="radio" name="paper-no" value="2" checked> Paper 2</label>
+        </div>
       </div>
       <button type="button" class="primary wide" id="specimen">Build a specimen-style paper</button>
       <p class="hint" id="specimen-hint">Picks five 6-mark and two 10-mark questions from the filtered list (50 marks).</p>
       <p id="paper-msg" class="msg" role="status"></p>
       <ol id="paper-list" class="paper-list"></ol>
       <p id="paper-total" class="total"></p>
-      <label class="check"><input id="include-ms" type="checkbox" checked> Include markscheme</label>
+      <label class="check" id="include-ms-label"><input id="include-ms" type="checkbox" checked> Include markscheme</label>
       <div class="download-row">
         <button type="button" class="primary" id="download" disabled>Download PDF</button>
         <button type="button" class="primary" id="download-word" disabled>Download Word</button>
@@ -163,8 +170,15 @@
           <label class="field">How many <select name="gen-count"><option>1</option><option>2</option>
             <option>3</option><option>4</option><option>5</option></select></label>
           <label class="field">Type <select name="gen-type" id="gen-type"><option value="">Any</option>
-            <option value="SL">SL question</option><option value="HL">HL question</option>
-            <option value="HL-challenge">HL design challenge</option></select></label>
+            <optgroup label="Paper 2"><option value="SL">SL question</option><option value="HL">HL question</option>
+            <option value="HL-challenge">HL design challenge</option></optgroup>
+            <optgroup label="Paper 1 (multiple choice)"><option value="SL-mcq-set">SL multiple-choice set</option>
+            <option value="HL-mcq-set">HL multiple-choice set</option>
+            <option value="SL-mcq">SL stand-alone multiple-choice question</option>
+            <option value="HL-mcq">HL stand-alone multiple-choice question</option></optgroup></select></label>
+          <label class="field" id="gen-set-field" hidden>Questions in the set <select name="gen-set-size">
+            <option value="">Any</option><option>3</option><option>4</option><option>5</option><option>6</option>
+            <option>7</option><option>8</option><option>9</option></select></label>
           <label class="field" id="gen-marks-field">Marks <select name="gen-marks"><option value="">Any</option><option>6</option>
             <option>10</option></select></label>
           <label class="field">Difficulty <select name="gen-difficulty"><option value="">Any</option>

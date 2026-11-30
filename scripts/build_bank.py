@@ -63,6 +63,10 @@ SL_P2 = {"question_marks": {6, 10}, "max_part": 4}
 # worth 6, 6 and 18 marks, parts up to [8]. Its larger parts use these command terms and marks.
 CHALLENGE = {"marks": 30, "blocks": [6, 6, 18], "max_part": 8}
 CHALLENGE_TERMS = {"Construct": {5, 6}, "Analyse": {6}, "Design": {5}, "Evaluate": {8}}
+# Paper 1 (multiple choice): stand-alone questions and sets of questions on one case study (2-10 items), each item
+# one mark with options A-D (SL and HL specimens: sets of 3, 5, 6 and 9).
+MCQ = {"max_items": 10, "letters": "ABCD"}
+ROMAN = ["I", "II", "III", "IV", "V", "VI"]
 HL_TERMS = ["gear", "lever", "pulley", "linkage", "cam follower", "young\u2019s modulus", "young's modulus",
             "safety factor", "factor of safety", "four-pleasure", "attract/converse", "act model", "life-cycle analysis",
             "life cycle analysis", "cradle-to-grave", "injection mould", "blow mould", "rotational mould", "extrusion",
@@ -173,9 +177,31 @@ def stimulus_story(stimulus, qdir):
 HEAD = ParagraphStyle("head", parent=BODY, fontName="Arial-Bold", fontSize=11.5, spaceAfter=8)
 
 
+OPTION = ParagraphStyle("option", parent=BODY, leftIndent=8 * mm, firstLineIndent=-8 * mm, spaceAfter=3)
+STATEMENT = ParagraphStyle("statement", parent=BODY, leftIndent=10 * mm, firstLineIndent=-10 * mm, spaceAfter=2)
+
+
+def mcq_item_story(it):
+    """One multiple-choice item: (label) stem, optional I/II/III statements, options A-D (no answer lines)."""
+    label = f"({it['label']})" if it.get("label") else ""
+    inner = [Paragraph(it["stem"], BODY)]
+    for k, st in enumerate(it.get("statements") or []):
+        inner.append(Paragraph(f"{ROMAN[k]}.&nbsp;&nbsp;{st}", STATEMENT))
+    if it.get("statements"):
+        inner.append(Spacer(1, 2 * mm))
+    for letter, opt in zip(MCQ["letters"], it.get("options") or []):
+        inner.append(Paragraph(f"{letter}.&nbsp;&nbsp;&nbsp;{opt}", OPTION))
+    t = Table([[Paragraph(label, BODY), inner]], colWidths=[10 * mm, Q_W - 10 * mm])
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                           ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+    return KeepTogether([Spacer(1, 3 * mm), t, Spacer(1, 3 * mm)])
+
+
 def block_story(block, qdir):
     s = [Paragraph(block["heading"], HEAD)] if block["heading"] else []
     s += stimulus_story(block["stimulus"], qdir)
+    if block.get("mcq"):
+        return s + [mcq_item_story(it) for it in block["parts"]]
     for p in block["parts"]:
         label = f"({p['label']})" if p.get("label") else ""
         t = Table([[Paragraph(label, BODY), Paragraph(p["question"], BODY),
@@ -195,7 +221,25 @@ def question_stories(q, qdir):
     return [block_story(b, qdir) for b in blocks(q)]
 
 
+def mcq_markscheme(block):
+    """Paper 1: item, answer and the explanation for teachers (the printed paper uses a compact answer key)."""
+    hdr = [Paragraph(f"<b>{h}</b>", CELL) for h in ("Item", "Answer", "Why")]
+    rows = [hdr]
+    for it in block["parts"]:
+        rows.append([Paragraph(f"({it['label']})" if it.get("label") else "", CELL),
+                     Paragraph(f"<b>{str(it.get('answer', '')).strip().upper()}</b>",
+                               ParagraphStyle("c", parent=CELL, alignment=TA_CENTER)),
+                     Paragraph(it.get("explanation") or "", CELL)])
+    t = Table(rows, colWidths=[14 * mm, 18 * mm, MS_W - 32 * mm], repeatRows=1)
+    t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.6, colors.black), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                           ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
+                           ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+    return [t, Spacer(1, 2 * mm), Paragraph(f"<b>Total: [{len(block['parts'])}]</b>", RIGHT)]
+
+
 def block_markscheme(block):
+    if block.get("mcq"):
+        return mcq_markscheme(block)
     hdr = [Paragraph(f"<b>{h}</b>", CELL) for h in ("Part", "Answers", "Notes", "Total")]
     rows = [hdr]
     for p in block["parts"]:
@@ -253,6 +297,18 @@ def is_challenge(q):
     return q.get("type") == "design-challenge"
 
 
+def is_mcq(q):
+    return q.get("type") == "multiple-choice"
+
+
+def kind_of(q):
+    """short (Paper 2, 6/10 marks), challenge (HL Paper 2 design challenge), mcq (one Paper 1 question) or
+    mcq-set (several Paper 1 questions on one case study)."""
+    if is_mcq(q):
+        return "mcq-set" if len(q.get("items") or []) > 1 else "mcq"
+    return "challenge" if is_challenge(q) else "short"
+
+
 def blocks(q):
     """The numbered questions inside a bank item: [{heading, stimulus, parts}].
 
@@ -263,6 +319,8 @@ def blocks(q):
                  "stimulus": ((q.get("stimulus") or []) if i == 0 else []) + (b.get("stimulus") or []),
                  "parts": b.get("parts") or []}
                 for i, b in enumerate(q.get("questions") or [])]
+    if is_mcq(q):     # one numbered question whose "parts" are its multiple-choice items
+        return [{"heading": "", "stimulus": q.get("stimulus") or [], "parts": q.get("items") or [], "mcq": True}]
     return [{"heading": "", "stimulus": q.get("stimulus") or [], "parts": q.get("parts") or []}]
 
 
@@ -298,7 +356,72 @@ def check_answer_space(sp, name):
     return []
 
 
+def check_mcq(q, qdir, syl):
+    """Paper 1: a stand-alone multiple-choice question (one item) or a set on one case study."""
+    errors, warnings = [], []
+    for f in ("id", "title", "level", "paper", "marks", "difficulty", "status", "items"):
+        if f not in q:
+            errors.append(f"missing field {f!r}")
+    if errors:
+        return errors, warnings
+    if q["id"] != qdir.name:
+        errors.append(f"id {q['id']!r} does not match folder name {qdir.name!r}")
+    if q["level"] not in ("SL", "HL"):
+        errors.append(f"level must be SL or HL, not {q['level']!r}")
+    if q["paper"] != 1:
+        errors.append("a multiple-choice question is a Paper 1 question (paper: 1)")
+    items = q["items"] or []
+    if not 1 <= len(items) <= MCQ["max_items"]:
+        errors.append(f"a multiple-choice question has 1 to {MCQ['max_items']} items, not {len(items)}")
+    if q["marks"] != len(items):
+        errors.append(f"marks must equal the number of items ({len(items)}), not {q['marks']}")
+    labels = [str(it.get("label") or "") for it in items]
+    want = [""] if len(items) == 1 else [chr(ord("a") + i) for i in range(len(items))]
+    if items and labels != want:
+        errors.append(f"item labels {labels} should be {want}")
+    if len(items) > 1 and not q.get("stimulus"):
+        errors.append("a multiple-choice set needs a stimulus (the case study the items are about)")
+    for it in items:
+        name = f"item ({it.get('label')})" if it.get("label") else "the item"
+        if not plain(it.get("stem", "")).strip():
+            errors.append(f"{name}: no stem (question)")
+        opts = it.get("options") or []
+        if len(opts) != 4:
+            errors.append(f"{name}: needs exactly 4 options, not {len(opts)}")
+        elif len({plain(o).strip().lower() for o in opts}) != 4 or not all(plain(o).strip() for o in opts):
+            errors.append(f"{name}: the 4 options must all be different and not blank")
+        if str(it.get("answer", "")).strip().upper() not in MCQ["letters"] or len(str(it.get("answer", "")).strip()) != 1:
+            errors.append(f"{name}: answer must be one of A, B, C or D, not {it.get('answer')!r}")
+        sts = it.get("statements")
+        if sts is not None and not (isinstance(sts, list) and 2 <= len(sts) <= len(ROMAN)):
+            errors.append(f"{name}: statements must be a list of 2 to {len(ROMAN)} statements")
+        for sid in it.get("syllabus") or []:
+            st = syl.get(sid)
+            if not st:
+                errors.append(f"{name}: syllabus statement {sid} does not exist")
+            elif q["level"] == "SL" and st["level"] == "HL":
+                errors.append(f"{name}: {sid} is HL only")
+        if not it.get("syllabus"):
+            errors.append(f"{name}: no syllabus statements")
+        if not plain(it.get("explanation", "")).strip():
+            warnings.append(f"{name}: no explanation (shown to teachers in the markscheme view)")
+    for b in stimulus_of(q):
+        if "figure" in b and not (qdir / b["figure"]).exists():
+            errors.append(f"figure file {b['figure']} is missing")
+    text = plain(json.dumps(q, ensure_ascii=False)).lower()
+    if q["level"] == "SL":
+        found = [t for t in HL_TERMS if re.search(r"\b" + re.escape(t), text)]
+        if found:
+            errors.append(f"HL-only terms in an SL question: {', '.join(found)}")
+    found = [t for t in OLD_TERMS if re.search(r"\b" + re.escape(t), text)]
+    if found:
+        errors.append(f"old-syllabus terms: {', '.join(found)}")
+    return errors, warnings
+
+
 def check(q, qdir, syl, cts):
+    if is_mcq(q) or q.get("paper") == 1:
+        return check_mcq(q, qdir, syl)
     errors, warnings = [], []
     challenge = is_challenge(q)
     for f in ("id", "title", "level", "paper", "marks", "difficulty", "status", "stimulus",
@@ -503,27 +626,34 @@ def main():
         topics = sorted({syl[s]["topic"] for s in statements})
         ao = {}
         for p in parts:
+            if not p.get("command_term"):
+                continue           # multiple-choice items have no command term
             a = cts.get(p["command_term"], {}).get("ao") or SPECIMEN_AO.get(p["command_term"], "AO2")
             ao[a] = ao.get(a, 0) + p["marks"]
         taught = [syl[s]["term_index"] for s in statements if syl[s]["term_index"] is not None]
         questions.append({"id": q["id"], "title": q["title"], "level": q["level"], "paper": q["paper"],
-                          "kind": "challenge" if is_challenge(q) else "short", "numbers": len(blocks(q)),
+                          "kind": kind_of(q), "numbers": len(blocks(q)),
                           "pages": pages, "ms": ms, "ms_status": "ok",
                           "source": q.get("source", {}), "figure_rights": q.get("figure_rights", "original")})
+        if is_mcq(q):    # the printed answer key (the paper builder adds question numbers: "8a. C")
+            questions[-1]["answers"] = [{"label": it.get("label") or "", "answer": str(it["answer"]).strip().upper()}
+                                        for it in q["items"]]
         tags[q["id"]] = {
             "status": q["status"], "marks": q["marks"], "difficulty": q["difficulty"],
             "statements": statements, "topics": topics,
             "rows": sorted({syl[s]["row"] for s in statements}),
-            "command_terms": sorted({p["command_term"] for p in parts}),
-            "level": q["level"], "kind": "challenge" if is_challenge(q) else "short",
+            "command_terms": sorted({p["command_term"] for p in parts if p.get("command_term")}),
+            "level": q["level"], "kind": kind_of(q),
             "hl_content": hl_content(q, syl),
+            "hl_marks": sum(1 for p in parts if any(syl.get(x, {}).get("level") == "HL" for x in p.get("syllabus", [])))
+                        if is_mcq(q) else None,
             "ao_marks": ao,
             "taught_by": max(taught) if taught else None,   # index into syllabus.terms
             "generated": (q.get("source") or {}).get("generated_by"),   # e.g. "gemini" for AI-written drafts
             "review": (q.get("review_history") or [None])[-1],         # latest website review decision
             "units": sorted({u for s in statements for u in syl[s]["units"]}),
             "text": " ".join([q["title"]] + [plain(b.get("text", "")) for b in stimulus_of(q)] +
-                             [plain(p["question"]) for p in parts]),
+                             [plain(p.get("question") or p.get("stem") or "") for p in parts]),
         }
         print(f"built {q['id']}: {len(pages)} question page(s), {len(ms)} markscheme page(s)")
 

@@ -14,6 +14,9 @@ HL_ONLY_TOPICS = ["A3.2", "A3.3", "A3.4", "A4.1", "B3.2", "B3.3", "B3.4", "B4.1"
 # statement, specifications, a design and its evaluation. Most of its statements come from these topics.
 CHALLENGE_TOPICS = ["B2.1", "B1.1", "C3.1", "A2.1"]
 CHALLENGE_MARKS = 30
+# Paper 1 multiple-choice sets: sizes drawn from these (the specimens have sets of 3, 5, 6 and 9).
+MCQ_SET_SIZES = [3, 5, 5, 5, 6, 9]
+MCQ_KINDS = ("mcq", "mcq-set")
 
 
 def load_bank(source):
@@ -31,13 +34,18 @@ def load_bank(source):
 
 
 def parts_of(q):
-    """Every part of a question; a design challenge keeps its parts inside questions: [{parts: [...]}]."""
+    """Every part of a question; a design challenge keeps its parts inside questions: [{parts: [...]}], and a
+    multiple-choice question has items (each with its own syllabus statements) instead of parts."""
     if q.get("type") == "design-challenge":
         return [p for b in q.get("questions") or [] for p in b.get("parts") or []]
+    if q.get("type") == "multiple-choice":
+        return q.get("items") or []
     return q.get("parts") or []
 
 
 def kind_of(q):
+    if q.get("type") == "multiple-choice":
+        return "mcq-set" if len(q.get("items") or []) > 1 else "mcq"
     return "challenge" if q.get("type") == "design-challenge" else "short"
 
 
@@ -51,7 +59,7 @@ def coverage(bank, syl):
     cov = {"total": len(live), "marks": Counter(), "difficulty": Counter(), "topics": Counter(),
            "statements": Counter(), "terms": Counter(), "photos": Counter(), "early": 0, "refs": Counter(), "ids": {q["id"] for q in bank},
            "today": 0, "feedback": [], "levels": Counter(), "kinds": Counter(), "hl_marks": Counter(),
-           "hl_short": 0}
+           "hl_short": 0, "paper_marks": Counter(), "kind_marks": Counter()}
     today = datetime.date.today().isoformat()
     for q in bank:
         src = q.get("source") or {}
@@ -65,6 +73,8 @@ def coverage(bank, syl):
         level, kind = q.get("level", "SL"), kind_of(q)
         cov["levels"][level] += 1
         cov["kinds"][kind] += 1
+        cov["paper_marks"][int(q.get("paper") or 2)] += int(q.get("marks") or 0)
+        cov["kind_marks"][kind] += int(q.get("marks") or 0)
         if kind == "short":           # the 6/10-mark mix is counted per level; challenges are always 30
             (cov["marks"] if level == "SL" else cov["hl_marks"])[q.get("marks")] += 1
         if level == "HL" and kind == "short":
@@ -86,6 +96,7 @@ def coverage(bank, syl):
 def summary(cov):
     """A short plain summary (no question content) for logs."""
     return (f"{cov['total']} questions; levels {dict(cov['levels'])}; kinds {dict(cov['kinds'])}; "
+            f"marks by paper {dict(cov['paper_marks'])}; "
             f"SL marks {dict(cov['marks'])}; HL marks {dict(cov['hl_marks'])}; difficulty {dict(cov['difficulty'])}; "
             f"early Yr 12 {cov['early']}; topics {dict(sorted(cov['topics'].items()))}")
 
@@ -102,6 +113,25 @@ def least_used_terms(cov, allowed, n=3):
     return sorted(allowed, key=lambda t: (cov["terms"].get(t, 0), t))[:n]
 
 
+def choose_paper(cov, cfg, kind=None, marks=None):
+    """1 (multiple choice) or 2, from the kind asked for, else from the marks each paper has (target_share.paper)."""
+    if kind in MCQ_KINDS:
+        return 1
+    if kind in ("short", "challenge") or marks:
+        return 2
+    shares = {int(k): v for k, v in (cfg["target_share"].get("paper") or {2: 1.0}).items()}
+    return _most_needed(cov["paper_marks"], shares, sum(cov["paper_marks"].values()))
+
+
+def choose_mcq_kind(cov, cfg, kind=None):
+    """A stand-alone question or a set, aiming at target_share.mcq_set (the share of Paper 1 marks in sets)."""
+    if kind in MCQ_KINDS:
+        return kind
+    share = float(cfg["target_share"].get("mcq_set", 0.8))
+    set_marks, p1 = cov["kind_marks"].get("mcq-set", 0), cov["paper_marks"].get(1, 0)
+    return "mcq-set" if set_marks < share * (p1 + 1) else "mcq"
+
+
 def choose_level_and_kind(cov, cfg, level=None, kind=None):
     """SL or HL, and short question or design challenge, aiming at target_share in generator.yaml."""
     shares = cfg["target_share"]
@@ -109,6 +139,8 @@ def choose_level_and_kind(cov, cfg, level=None, kind=None):
         level = "HL"
     if level not in ("SL", "HL"):
         level = _most_needed(cov["levels"], shares.get("level") or {"SL": 1.0}, cov["total"])
+    if kind in MCQ_KINDS:
+        return level, kind
     if level == "SL":
         return "SL", "short"
     if kind not in ("short", "challenge"):
@@ -145,8 +177,17 @@ def choose_target(cov, syl, cfg, rng=None, marks=None, difficulty=None, statemen
     total = cov["total"]
     if level is None and kind != "challenge" and any(syl.get(x, {}).get("level") == "HL" for x in statements or []):
         level = "HL"              # HL-only statements were asked for, so it must be an HL question
+    paper = choose_paper(cov, cfg, kind, marks)
+    if paper == 1:
+        kind = choose_mcq_kind(cov, cfg, kind)
     level, kind = choose_level_and_kind(cov, cfg, level, kind)
-    if kind == "challenge":
+    if kind == "mcq":
+        marks = 1
+    elif kind == "mcq-set":
+        marks = int(marks) if marks else rng.choice(MCQ_SET_SIZES)
+        if not 2 <= marks <= 10:
+            raise ValueError(f"a multiple-choice set has 2 to 10 questions, not {marks}")
+    elif kind == "challenge":
         marks = CHALLENGE_MARKS
     else:
         counts = cov["marks"] if level == "SL" else cov["hl_marks"]
@@ -164,9 +205,23 @@ def choose_target(cov, syl, cfg, rng=None, marks=None, difficulty=None, statemen
         if bad:
             raise ValueError(f"not {level} statements: {', '.join(bad)}")
         sts = list(statements)
-        if level == "HL" and kind == "short" and hl_only and not any(s in hl_only for s in sts):
+        if level == "HL" and kind != "challenge" and hl_only and not any(s in hl_only for s in sts):
             extra = min(hl_only, key=lambda sid: (cov["statements"].get(sid, 0), rng.random()))
             sts.append(extra)     # an HL question needs HL content; add the least-used HL-only statement
+    elif kind in MCQ_KINDS:
+        n_statements = 1 if kind == "mcq" else min(marks, rng.choice([3, 4]))
+        n_topics = 1 if kind == "mcq" else min(n_statements, rng.choice([2, 3]))
+        topics = sorted({s["topic"] for s in ok.values()}, key=lambda t: (cov["topics"].get(t, 0), rng.random()))
+        fixed = ()
+        if level == "HL":         # HL Paper 1 items carry HL content
+            hl_topics = sorted({s["topic"] for s in hl_only.values()},
+                               key=lambda t: (cov["topics"].get(t, 0), rng.random()))
+            fixed = hl_topics[:1]
+            topics = [t for t in topics if t not in fixed]
+        pool = hl_only if level == "HL" and kind == "mcq" else ok
+        sts = _pick_statements(pool, topics if pool is ok else sorted({s["topic"] for s in pool.values()},
+                               key=lambda t: (cov["topics"].get(t, 0), rng.random())),
+                               n_topics, n_statements, cov, rng, fixed)
     elif kind == "challenge":
         pool = ok
         core = sorted([t for t in CHALLENGE_TOPICS if any(s["topic"] == t for s in pool.values())],
@@ -188,9 +243,10 @@ def choose_target(cov, syl, cfg, rng=None, marks=None, difficulty=None, statemen
             fixed = hl_topics[:1]
             topics = [t for t in topics if t not in fixed]
         sts = _pick_statements(pool, topics, n_topics, n_statements, cov, rng, fixed)
-    target = {"level": level, "kind": kind, "marks": marks, "difficulty": difficulty, "statements": sorted(set(sts)),
+    target = {"level": level, "kind": kind, "paper": paper, "marks": marks, "difficulty": difficulty,
+              "statements": sorted(set(sts)),
               "topics": sorted({s.rsplit(".", 1)[0] for s in sts})}
-    if command_terms:
+    if command_terms and kind not in MCQ_KINDS:     # multiple-choice items have no command terms
         terms = list(dict.fromkeys(t.strip().capitalize() for t in command_terms if t.strip()))
         bad = [t for t in terms if allowed_terms is not None and t not in allowed_terms]
         if bad:
@@ -198,7 +254,7 @@ def choose_target(cov, syl, cfg, rng=None, marks=None, difficulty=None, statemen
         if len(terms) > MAX_TERMS:
             raise ValueError(f"choose at most {MAX_TERMS} command terms")
         target["command_terms"] = terms
-    elif allowed_terms and kind == "short":
+    elif allowed_terms and kind == "short":    # multiple-choice items have no command terms
         target["suggested_terms"] = least_used_terms(cov, allowed_terms)
     return target
 

@@ -8,13 +8,14 @@ const DTPaper = (() => {
   const PAGE_W = 210, LEFT = 18, NUM_W = 13, Q_X = LEFT + NUM_W, Q_W = 161, MS_X = LEFT, MS_W = 174;
   const TOP = 20, BOTTOM = 277, FOOTER_Y = 287;
   // Official times for a complete paper; other totals get the same time per mark.
-  const OFFICIAL = { SL: { marks: 50, minutes: 90 }, HL: { marks: 80, minutes: 150 } };
-  const MINUTES_PER_MARK = { SL: 1.8, HL: 1.875 };
+  const OFFICIAL = { 'SL-2': { marks: 50, minutes: 90 }, 'HL-2': { marks: 80, minutes: 150 },
+                     'SL-1': { marks: 30, minutes: 60 }, 'HL-1': { marks: 40, minutes: 90 } };
+  const MINUTES_PER_MARK = { 'SL-2': 1.8, 'HL-2': 1.875, 'SL-1': 2.0, 'HL-1': 2.25 };
   const LEVELS = { SL: 'Standard level', HL: 'Higher level' };
 
-  function duration(marks, level = 'SL') {
-    const o = OFFICIAL[level];
-    const total = o && marks === o.marks ? o.minutes : Math.round(marks * (MINUTES_PER_MARK[level] || 1.8));
+  function duration(marks, level = 'SL', paper = 2) {
+    const key = `${level}-${paper}`, o = OFFICIAL[key];
+    const total = o && marks === o.marks ? o.minutes : Math.round(marks * (MINUTES_PER_MARK[key] || 1.8));
     const h = Math.floor(total / 60), m = total % 60;
     const parts = [];
     if (h) parts.push(h + (h === 1 ? ' hour' : ' hours'));
@@ -39,7 +40,7 @@ const DTPaper = (() => {
     doc.text('Paper ' + opts.paper, LEFT, y); y += 8;
     doc.text('Practice paper', LEFT, y); y += 14;
     doc.setFontSize(12);
-    doc.text(duration(marks, opts.level), LEFT, y); y += 16;
+    doc.text(duration(marks, opts.level, opts.paper), LEFT, y); y += 16;
 
     // Candidate name box
     doc.setFontSize(10); doc.text('Candidate name', LEFT, y); y += 2;
@@ -48,13 +49,7 @@ const DTPaper = (() => {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
     doc.text('Instructions to candidates', LEFT, y); y += 7;
     doc.setFont('helvetica', 'normal');
-    const items = [
-      'Do not open this examination paper until instructed to do so.',
-      'Answer all questions.',
-      'Answers must be written within the answer boxes provided.',
-      'A calculator is permitted for this paper.',
-      `The maximum mark for the examination paper is [${marks} marks].`,
-    ];
+    const items = instructions(opts, marks);
     for (const t of items) {
       doc.text('•', LEFT + 1, y);
       doc.text(t, LEFT + 6, y);
@@ -66,6 +61,29 @@ const DTPaper = (() => {
                  'assessment 2027. Not an official IB publication.';
     doc.text(doc.splitTextToSize(note, PAGE_W - 2 * LEFT), LEFT, y);
     doc.setTextColor(0);
+  }
+
+  function instructions(opts, marks) {
+    return opts.paper === 1 ? [
+      'Do not open this examination paper until instructed to do so.',
+      'Answer all questions.',
+      'A calculator is required for this paper.',
+      'For each question, choose the answer you consider to be the best and circle its letter.',
+      `The maximum mark for the examination paper is [${marks} marks].`,
+    ] : [
+      'Do not open this examination paper until instructed to do so.',
+      'Answer all questions.',
+      'Answers must be written within the answer boxes provided.',
+      'A calculator is permitted for this paper.',
+      `The maximum mark for the examination paper is [${marks} marks].`,
+    ];
+  }
+
+  // Paper 1 answer key: "1. B", "8a. C" … in order (questions without answers data are skipped).
+  function answerKey(qs) {
+    const firsts = firstNumbers(qs), out = [];
+    qs.forEach((q, i) => (q.answers || []).forEach(a => out.push([`${firsts[i]}${a.label}.`, a.answer])));
+    return out;
   }
 
   function footer(doc, pageNo, turnOver) {
@@ -139,8 +157,24 @@ const DTPaper = (() => {
     });
     const lastPaperPage = doc.getNumberOfPages();
 
-    // Markscheme
-    if (opts.markscheme) {
+    // Paper 1: a compact answer key in three columns, as in the specimen markscheme.
+    if (opts.markscheme && opts.paper === 1) {
+      doc.addPage();
+      let y = TOP + 4;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
+      doc.text('Answer key', LEFT, y); y += 6;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
+      doc.text(`Design technology – ${LEVELS[opts.level] || opts.level} – Paper 1 – practice paper (${marks} marks)`, LEFT, y);
+      doc.setTextColor(0); y += 12;
+      const key = answerKey(qs), rows = Math.ceil(key.length / 3), colW = 50;
+      doc.setFontSize(12);
+      key.forEach(([num, letter], k) => {
+        const col = Math.floor(k / rows), row = k % rows;
+        const x = LEFT + col * colW, yy = y + row * 7.5;
+        doc.setFont('helvetica', 'normal'); doc.text(num, x + 12, yy, { align: 'right' });
+        doc.setFont('helvetica', 'bold'); doc.text(letter, x + 18, yy);
+      });
+    } else if (opts.markscheme) {
       doc.addPage();
       let y = TOP + 4;
       doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
@@ -192,5 +226,5 @@ const DTPaper = (() => {
   const fileName = (opts, marks) =>
     `DT_${opts.level}_Paper${opts.paper}_practice_${marks}marks.pdf`;
 
-  return { build, duration, fileName, groups, firstNumbers, numberLabel, numbersIn, LEVELS };
+  return { build, duration, fileName, groups, firstNumbers, numberLabel, numbersIn, instructions, answerKey, LEVELS };
 })();

@@ -1,0 +1,67 @@
+id: refillable-bottle-set
+title: Refillable water bottle
+level: SL
+paper: 1
+type: multiple-choice
+marks: 5
+difficulty: 2
+status: draft
+source:
+  type: original
+  note: Fictional context written to test the multiple-choice format.
+figure_rights: original
+stimulus:
+- text: A school wants to cut the number of single-use plastic bottles sold in its canteen. A student design
+    team is developing a refillable water bottle that students can carry all day and refill at drinking
+    fountains. The team interviewed students and tested three prototype bottles with a group of Year 9 users.
+- text: Students said the bottle must fit in a school bag, survive being dropped on the playground and be easy
+    to clean. The canteen manager asked for a design that could carry the school logo and be sold at cost.
+- table:
+    caption: 'Table 1: Results of testing three prototype bottles'
+    widths_mm: [40, 40, 40, 40]
+    rows:
+    - [Prototype, Capacity (ml), Mass when empty (g), Users who said it was easy to carry]
+    - [P1 (aluminium), '750', '160', 14 of 20]
+    - [P2 (polypropylene), '600', '95', 18 of 20]
+    - [P3 (glass in a silicone sleeve), '500', '310', 6 of 20]
+- note: Data written for this practice paper.
+items:
+- label: a
+  stem: Which user-centred research method did the team use when they watched Year 9 students carry the
+    prototypes around the school?
+  options: [Observation, Questionnaire, Literature review, Focus group]
+  answer: A
+  syllabus: [A2.1.1]
+  explanation: Watching users carry the bottles is observation. A questionnaire and a focus group ask users
+    questions, and a literature review uses published sources.
+- label: b
+  stem: 'Using Table 1, which prototype has the lowest mass for each millilitre it holds?'
+  options: [P1, P2, P3, P1 and P2 equally]
+  answer: B
+  syllabus: [A3.1.1]
+  explanation: P2 is 95 / 600 = 0.16 g per ml; P1 is 160 / 750 = 0.21 g per ml and P3 is 310 / 500 = 0.62 g per
+    ml.
+- label: c
+  stem: Which of the following are advantages of the refillable bottle for the school?
+  statements:
+  - fewer single-use bottles are thrown away
+  - students can refill it at drinking fountains
+  - every student will stop buying drinks in the canteen
+  options: [I and II only, I and III only, II and III only, 'I, II and III']
+  answer: A
+  syllabus: [C2.1.1]
+  explanation: Statements I and II follow from the context. Statement III is not certain, as some students will
+    still buy drinks.
+- label: d
+  stem: 'Using Table 1, which prototype did most users find easy to carry?'
+  options: [P1, P2, P3, None of the prototypes]
+  answer: B
+  syllabus: [B1.1.1]
+  explanation: 18 of 20 users said P2 was easy to carry, more than P1 (14) or P3 (6).
+- label: e
+  stem: What is the main reason for testing the prototypes with Year 9 students rather than with the design team?
+  options: [The students are the intended users, Testing is quicker with students, The design team has already
+      tested them, Students cost less to recruit]
+  answer: A
+  syllabus: [B1.1.2]
+  explanation: User-centred design tests with the intended users so that the results reflect their needs.

@@ -33,6 +33,8 @@ max_questions_per_case_study: 2
 
 # Mix the generator aims for across the whole bank (it writes whatever is furthest below target).
 target_share:
+  paper: {2: 0.65, 1: 0.35}           # share of the bank's marks on each paper (Paper 1 = multiple choice)
+  mcq_set: 0.8                        # share of Paper 1 marks in sets on a case study (specimens: 25 of 30, 33 of 40)
   level: {SL: 0.6, HL: 0.4}           # SL questions, and HL questions (which may use HL-only content)
   challenge: 0.15                     # share of HL questions that are 30-mark design challenges (HL questions 8-10)
   marks: {6: 0.6, 10: 0.4}            # short questions, at each level: papers have 5 x 6-mark + 2 x 10-mark
@@ -48,6 +50,8 @@ drive:
     - 1YjJFOnQjuxwKwQTRbPj06x3dfJXrn4w2                   # reference/specimen_sl_p2_part10.pdf
     - 1Iwrhoc6dGDXBY_naCha4Z7lG2fi6Z4LZ                   # reference/specimen_sl_p2_part11.pdf
     - 1d0icdz8sS986u5BgNm06TtERov42zsDo                   # reference/specimen_sl_p2_part12_markscheme.pdf
+  specimen_paper1:                                        # all four specimen papers (SL/HL Paper 1 and 2)
+    - 1yJp99Ij2EFdZ9yoy8XuyZZpc8fmAx5Kg                   # reference/Specimen Papers 2027 - English 1.pdf
   specimen_hl_paper2:                                     # specimen HL Papers 1 and 2 with markschemes
     - 1yJp99Ij2EFdZ9yoy8XuyZZpc8fmAx5Kg                   # reference/Specimen Papers 2027 - English 1.pdf
   exemplars: [bmw-ix5-hydrogen, daav-airport-wheelchair]  # bank questions shown to Gemini as examples
