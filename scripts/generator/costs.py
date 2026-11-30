@@ -22,9 +22,13 @@ def entry(log, date=None):
     target = log.get("target") or {}
     if usd <= 0 or not target:
         return None
-    return {"type": type_key(target), "size": int(target.get("marks") or 0),
-            "added": bool(log.get("id")), "usd": round(usd, 4), "calls": int(log.get("calls") or 0),
-            "date": date or datetime.date.today().isoformat()}
+    if target.get("batch"):        # a batch of stand-alone MCQs: size = questions tried, added = how many passed
+        size, added = int(target["batch"]), len(log.get("ids") or [])
+    else:
+        size, added = int(target.get("marks") or 0), int(bool(log.get("id")))
+    return {"type": type_key(target), "size": size, "added": added, "usd": round(usd, 4),
+            "calls": int(log.get("calls") or 0), "date": date or datetime.date.today().isoformat(),
+            **({"batch": True} if target.get("batch") else {})}
 
 
 def update(old, logs, window=WINDOW, date=None):

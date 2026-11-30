@@ -80,7 +80,11 @@ class Gemini:
         # attempts = every request sent, including refusals (402 credit, 503 busy) and retries; reported only.
         self.max_calls, self.calls, self.attempts = max_calls, 0, 0
         self.tokens = self.input_tokens = self.output_tokens = 0
-        self.usage = [[0, 0], [0, 0]]          # [input, output] tokens for the main and backup key (cost)
+        # [input, output, cached input] tokens for the main and backup key (cost). Cached input is the part of the
+        # input Google served from its cache (implicit caching), billed at the cheaper cached rate.
+        self.usage = [[0, 0, 0], [0, 0, 0]]
+        self.cached_tokens = self.thinking_tokens = 0
+        self.call_log = []                     # one entry per answered call: model, input, cached, output, thinking
         self.key_index = -1
         self._next_key()
 
@@ -110,13 +114,16 @@ class Gemini:
         return True
 
     def cost(self, prices):
-        """Estimated US dollars: prices is a list of {input, output} per million tokens, one per key."""
+        """Estimated US dollars: prices is a list of {input, output, cached_input} per million tokens, one per key.
+        Thinking counts as output. Without a cached_input price, cached tokens are charged as ordinary input."""
         total = 0.0
-        for i, (used_in, used_out) in enumerate(self.usage):
+        for i, used in enumerate(self.usage):
+            used_in, used_out, cached = (list(used) + [0, 0, 0])[:3]
             if not (used_in or used_out):
                 continue
             p = prices[min(i, len(prices) - 1)] or {"input": 0, "output": 0}
-            total += (used_in * p["input"] + used_out * p["output"]) / 1e6
+            cached_price = p.get("cached_input", p["input"])
+            total += ((used_in - cached) * p["input"] + cached * cached_price + used_out * p["output"]) / 1e6
         return total
 
     def _busy_fallback(self):
@@ -225,12 +232,18 @@ class Gemini:
             usage = getattr(r, "usage_metadata", None)
             self.tokens += getattr(usage, "total_token_count", 0) or 0
             used_in = getattr(usage, "prompt_token_count", 0) or 0
-            used_out = (getattr(usage, "candidates_token_count", 0) or 0) + \
-                (getattr(usage, "thoughts_token_count", 0) or 0)
+            thinking = getattr(usage, "thoughts_token_count", 0) or 0
+            used_out = (getattr(usage, "candidates_token_count", 0) or 0) + thinking
+            cached = min(used_in, getattr(usage, "cached_content_token_count", 0) or 0)
             self.input_tokens += used_in
             self.output_tokens += used_out
+            self.cached_tokens += cached
+            self.thinking_tokens += thinking
             self.usage[self.slot][0] += used_in
             self.usage[self.slot][1] += used_out
+            self.usage[self.slot][2] += cached
+            self.call_log.append({"model": self.model, "schema": getattr(schema, "__name__", ""), "input": used_in,
+                                  "cached": cached, "output": used_out, "thinking": thinking})
             if getattr(r, "parsed", None) is not None:
                 return r.parsed
             try:

@@ -16,7 +16,7 @@ on:
         description: 'Encrypted product photo from the staff site (leave blank when running by hand)'
         required: false
       count:
-        description: 'How many questions (1-5)'
+        description: 'How many questions (1-5); for kind mcq, how many batches of 5 stand-alone questions'
         default: '1'
       level:
         description: 'SL or HL (blank = whatever the bank needs most)'
