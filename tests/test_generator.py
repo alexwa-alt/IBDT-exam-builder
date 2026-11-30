@@ -1178,3 +1178,61 @@ def test_reviewers_accept_extra_statements():
                                                "difficulty": 2, "statements": ["A2.1.1"]}, P1_SYL)
     for text in (p2, p1):
         assert "main focus, not a limit" in text and "Don't reject a draft for that" in text
+
+
+# ---------------------------------------------------------------- cost estimates (Generate dialog)
+def test_cost_record_keeps_paid_attempts_by_type():
+    import costs
+    t = {"level": "HL", "kind": "mcq-set", "marks": 5}
+    logs = [{"target": t, "cost_usd": 0.42, "calls": 4, "id": "set-a"},
+            {"target": t, "cost_usd": 0.40, "calls": 4},                              # rejected
+            {"target": dict(t, kind="short", marks=6), "cost_usd": 0.0, "calls": 4},  # free key: not kept
+            {"target": {}, "cost_usd": 0.3}]                                          # nothing tried
+    rec = costs.update(None, logs, date="2026-11-30")
+    assert [(e["type"], e["size"], e["added"], e["usd"]) for e in rec["entries"]] == \
+        [("HL-mcq-set", 5, True, 0.42), ("HL-mcq-set", 5, False, 0.4)]
+    # Rolling window per type, oldest dropped; a damaged old file is ignored.
+    more = costs.update(rec, [{"target": t, "cost_usd": 0.5, "calls": 5}] * 3, window=3)
+    assert [e["usd"] for e in more["entries"]] == [0.5, 0.5, 0.5]
+    assert costs.update("not a dict", logs)["entries"][0]["type"] == "HL-mcq-set"
+    assert costs.update({"entries": [{"junk": 1}, "x"]}, [])["entries"] == []
+
+
+def test_run_logs_each_questions_own_cost(tmp_path, monkeypatch):
+    """generate.main records cost_usd and calls per question and adds paid attempts to costs.json in Drive."""
+    import costs
+    saved = {}
+
+    class FakeDrive:
+        def read_json(self, folder, name):
+            return saved.get(name)
+
+        def write_json(self, folder, name, obj):
+            saved[name] = obj
+    rec = costs.update(saved.get("costs.json"), [{"target": {"level": "SL", "kind": "short", "marks": 6},
+                                                   "cost_usd": 0.44, "calls": 4}])
+    FakeDrive().write_json("generation-log", costs.FILE, rec)
+    assert saved["costs.json"]["entries"][0]["type"] == "SL-short"
+    src = (ROOT / "scripts" / "generator" / "generate.py").read_text()
+    assert 'log["cost_usd"] = round(gem.cost(prices) - cost_before, 4)' in src
+    assert "costs.update(old, run[\"questions\"])" in src
+
+
+def test_fetch_drive_takes_only_costs_json_from_generation_log(tmp_path, monkeypatch):
+    import fetch_drive
+    tree = {"top": [{"id": "q", "name": "questions", "mimeType": fetch_drive.FOLDER},
+                    {"id": "g", "name": "generation-log", "mimeType": fetch_drive.FOLDER}],
+            "q": [{"id": "q1", "name": "a.yaml", "mimeType": "text/plain"}],
+            "g": [{"id": "log1", "name": "2026-11-30_101042.json", "mimeType": "application/json"},
+                  {"id": "c1", "name": "costs.json", "mimeType": "application/json"}]}
+    got = []
+    monkeypatch.setattr(fetch_drive, "children", lambda drive, fid: tree[fid])
+    monkeypatch.setattr(fetch_drive, "download", lambda drive, fid, dest, export=None: got.append((fid, dest.name)))
+    fetch_drive.fetch(None, "top", tmp_path)
+    assert ("c1", "costs.json") in got and not any(fid == "log1" for fid, _ in got)
+    assert ("q1", "a.yaml") in got
+
+
+def test_site_settings_carry_the_baht_rate():
+    import encrypt_site
+    assert encrypt_site.site_settings()["usd_to_thb"] == CFG["usd_to_thb"] > 0

@@ -34,6 +34,14 @@ const Staff = (() => {
     'SL-mcq-set': { level: 'SL', type: 'mcq-set' }, 'HL-mcq-set': { level: 'HL', type: 'mcq-set' },
     'SL-mcq': { level: 'SL', type: 'mcq' }, 'HL-mcq': { level: 'HL', type: 'mcq' },
   };
+  // Cost estimates. Real figures come from costs.json (the generator's record of recent paid attempts, encrypted
+  // into the site by the nightly build); these rough figures per attempt (US dollars, from the first runs on
+  // 30 Nov 2026) are used for a type with fewer than MIN_ATTEMPTS records. A set costs about the same whatever
+  // its size (3- and 5-question sets both cost about $0.42): most of the cost is the prompt and the specimen.
+  const COST_DEFAULTS = { short: 0.45, challenge: 0.90, mcq: 0.30, 'mcq-set': 0.42 };
+  const MIN_ATTEMPTS = 2;
+  let costs = [];       // [{type: 'HL-mcq-set', size, added, usd, calls, date}]
+  let thb = 0;          // baht per US dollar (settings.json), 0 = show dollars only
   let photo = null;     // {blob, w, h} after shrinking
   let cfg = null;
   let pending = {};     // id -> {status, reason}
@@ -248,6 +256,54 @@ const Staff = (() => {
     limit($('gen-statements'), MAX_STATEMENTS, $('gen-statements-count'), '(up to 4)');
   }
 
+  // ---------------------------------------------------------------- cost estimate
+  const money = usd => {
+    const d = '$' + usd.toFixed(2);
+    return thb ? `${d} (฿${Math.max(1, Math.round(usd * thb)).toLocaleString('en-GB')})` : d;
+  };
+
+  // {perAttempt, perAdded, attempts, added, rough} for one type key such as 'HL-mcq-set'.
+  function costFor(key) {
+    const rows = costs.filter(e => e.type === key);
+    if (rows.length >= MIN_ATTEMPTS) {
+      const usd = rows.reduce((t, e) => t + e.usd, 0);
+      const added = rows.filter(e => e.added).length;
+      return { perAttempt: usd / rows.length, perAdded: added ? usd / added : null, attempts: rows.length, added, rough: false };
+    }
+    return { perAttempt: COST_DEFAULTS[key.slice(3)], perAdded: null, attempts: 0, added: 0, rough: true };
+  }
+
+  function showCost() {
+    const box = $('gen-cost');
+    const f = $('gen-form');
+    const n = Number(f.elements['gen-count'].value) || 1;
+    const chosen = TYPES[$('gen-type').value];
+    const what = { short: 'question', challenge: 'design challenge', mcq: 'question', 'mcq-set': 'set' };
+    const attempts = `${n} attempt${n === 1 ? '' : 's'}`;
+    let main, detail;
+    if (chosen) {
+      const c = costFor(`${chosen.level}-${chosen.type}`);
+      main = `Estimated cost: about ${money(c.perAttempt * n)} for ${attempts}` +
+        (n > 1 ? ` (about ${money(c.perAttempt)} each)` : '') +
+        (c.rough ? ', a rough estimate until there are more runs of this type.' : '.');
+      if (!c.rough) {
+        detail = c.perAdded != null
+          ? `On average ${money(c.perAdded)} per ${what[chosen.type]} that passes review (${c.added} of the last ` +
+            `${c.attempts} passed): rejected drafts still cost money.`
+          : `None of the last ${c.attempts} attempts of this type passed review yet; rejected drafts still cost money.`;
+      }
+    } else {   // Any: the generator picks the type, so give the range
+      const all = Object.values(TYPES).map(t => costFor(`${t.level}-${t.type}`).perAttempt);
+      main = `Estimated cost: about ${money(Math.min(...all) * n)} to ${money(Math.max(...all) * n)} for ${attempts}, ` +
+        'depending on the type the generator chooses.';
+    }
+    const photoNote = mode() === 'photo' ? ' A photo adds a few cents.' : '';
+    box.replaceChildren(...[el('b', { text: main }),
+      detail ? el('span', { text: ' ' + detail }) : null,
+      el('span', { class: 'muted', text: `Uses the paid Gemini key; estimates from recent runs at Google's prices.${photoNote}` })]
+      .filter(Boolean));
+  }
+
   // Shrink a photo to a JPEG of at most PHOTO_MAX_BYTES, as large as possible.
   async function decode(file) {
     try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { /* try <img> */ }
@@ -368,7 +424,9 @@ const Staff = (() => {
       if (cfg && !(cfg.token && cfg.repo)) cfg = null;
     } catch (e) { cfg = null; }
     $('open-generate').hidden = !enabled();
-    if (enabled()) buildPickers();
+    try { costs = Vault.has('costs.json') ? ((await Vault.json('costs.json')).entries || []) : []; } catch (e) { costs = []; }
+    try { thb = Vault.has('settings.json') ? Number((await Vault.json('settings.json')).usd_to_thb) || 0 : 0; } catch (e) { thb = 0; }
+    if (enabled()) { buildPickers(); showCost(); }
     $('reviewer-name').value = store.get(NAME_KEY) || '';
     $('gen-name').value = store.get(NAME_KEY) || '';
     renderTray();
@@ -385,6 +443,7 @@ const Staff = (() => {
   $('gen-form').querySelectorAll('input[name=gen-mode]').forEach(r => r.addEventListener('change', showMode));
   $('gen-photo').addEventListener('change', choosePhoto);
   $('gen-type').addEventListener('change', showType);
+  $('gen-form').addEventListener('change', showCost);     // type, how many, set size or photo/case study
   $('reject-confirm').onclick = () => {
     const reason = $('reject-reason').value.trim();
     if (!reason) { $('reject-reason').focus(); return; }

@@ -49,6 +49,20 @@ def seal(aes, data):
     return nonce + aes.encrypt(nonce, data, None)
 
 
+def site_settings():
+    """Settings the website reads: the US dollar to Thai baht rate (generator.yaml) for its cost estimates."""
+    settings = {}
+    try:
+        import yaml
+        cfg = yaml.safe_load((Path(__file__).resolve().parent.parent / "generator.yaml").read_text(encoding="utf-8"))
+        if float(cfg.get("usd_to_thb") or 0) > 0:
+            settings["usd_to_thb"] = float(cfg["usd_to_thb"])
+        settings["price_per_million"] = cfg.get("price_per_million")
+    except Exception:  # noqa: BLE001 - the site still works (in US dollars only) without them
+        pass
+    return settings
+
+
 def add_versions(index_html):
     """Add ?v=<fingerprint of the file> to every local script and stylesheet in the page.
 
@@ -110,6 +124,10 @@ def main():
 
     for f in DATA_FILES:
         put(f, (build / "data" / f).read_bytes())
+    # Optional: the generator's cost record (types, counts and dollars), shown as estimates in the Generate dialog.
+    if (build / "data" / "costs.json").is_file():
+        put("costs.json", (build / "data" / "costs.json").read_bytes())
+    put("settings.json", json.dumps(site_settings()).encode("utf-8"))
     # Optional: a fine-grained GitHub token (Actions: read and write on this repository only) that lets the
     # site's Generate and Review buttons start workflows. Encrypted like everything else.
     token = os.environ.get("GEN_DISPATCH_TOKEN", "").strip()

@@ -47,6 +47,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 import convert  # noqa: E402
+import costs  # noqa: E402
 import coverage  # noqa: E402
 import extra_checks  # noqa: E402
 from schema import ChallengeDraft, Draft, MCQDraft, Review  # noqa: E402
@@ -593,6 +594,7 @@ def main():
                  busy_fallback=cfg.get("busy_fallback_model"), backup_busy_fallback=cfg.get("backup_busy_fallback_model"),
                  timeout_s=cfg.get("request_timeout_s", 600), free_only=args.free_only)
 
+    prices = [cfg.get("price_per_million"), cfg.get("backup_price_per_million")]
     specimens = {}
 
     def attachments(level, paper=2):
@@ -671,9 +673,17 @@ def main():
         say(f"Question {n + 1}/{count}: {label}; {based_on}")
         log = {"target": target, "case_study": cs and cs["reference"], "photo": photo and photo["sha256"],
                "steps": []}
+        cost_before, calls_before = gem.cost(prices), gem.calls
+
+        def note_cost():
+            """This question's own Gemini cost and calls, for the website's cost estimates (costs.py)."""
+            log["cost_usd"] = round(gem.cost(prices) - cost_before, 4)
+            log["calls"] = gem.calls - calls_before
         try:
             q, result = write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments, log, photo)
+            note_cost()
         except QuotaError as e:
+            note_cost()
             say(f"::error::{e}; stopping.")
             summary(f"- **Stopped early: {e}.**")
             stopped = True
@@ -681,6 +691,7 @@ def main():
             run["questions"].append(log)
             break
         except Exception as e:  # noqa: BLE001 - log privately, carry on with the next question
+            note_cost()
             say(f"::warning::Question {n + 1} failed: {type(e).__name__}")
             log["result"] = "error"
             log["error"] = traceback.format_exc()[-3000:]
@@ -710,7 +721,7 @@ def main():
             summary(f"- Not added ({result}): {label}")
         run["questions"].append(log)
 
-    cost = gem.cost([cfg.get("price_per_million"), cfg.get("backup_price_per_million")])
+    cost = gem.cost(prices)
     run["gemini_calls"], run["gemini_requests"], run["tokens"] = gem.calls, gem.attempts, gem.tokens
     run["input_tokens"], run["output_tokens"], run["estimated_cost_usd"] = gem.input_tokens, gem.output_tokens, \
         round(cost, 3)
@@ -725,6 +736,15 @@ def main():
             drive.write_json(cfg["drive"]["log_folder"], f"{stamp}.json", run)
         except Exception as e:  # noqa: BLE001
             say(f"::warning::Could not write the private log to Drive ({type(e).__name__}).")
+        if any(float(q.get("cost_usd") or 0) > 0 for q in run["questions"]):
+            try:   # the running record behind the website's cost estimates (no question content)
+                try:
+                    old = drive.read_json(cfg["drive"]["log_folder"], costs.FILE)
+                except ValueError:     # a damaged file: start the record again
+                    old = None
+                drive.write_json(cfg["drive"]["log_folder"], costs.FILE, costs.update(old, run["questions"]))
+            except Exception as e:  # noqa: BLE001 - estimates are a nicety; never fail the run for them
+                say(f"::warning::Could not update {costs.FILE} in Drive ({type(e).__name__}).")
     say(f"Done: {len(added)} added; {gem.calls} answered Gemini calls ({gem.attempts} requests including "
         f"refusals and retries), {gem.input_tokens} input + {gem.output_tokens} output tokens, about ${cost:.2f}.")
     where = f"{args.out}/log_{stamp}.json" if args.dry_run else f"Drive {cfg['drive']['log_folder']}/{stamp}.json"

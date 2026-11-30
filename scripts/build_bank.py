@@ -568,6 +568,8 @@ def main():
     (out / "images").mkdir(parents=True, exist_ok=True)
     (out / "data").mkdir(parents=True, exist_ok=True)
     shutil.copy(sylfile, out / "data" / "syllabus.json")
+    if (src / "costs.json").is_file():      # the generator's cost record, for the Generate dialog's estimates
+        shutil.copy(src / "costs.json", out / "data" / "costs.json")
 
     (out / "review_only").mkdir(parents=True, exist_ok=True)
     questions, tags, review, pack = [], {}, [], []

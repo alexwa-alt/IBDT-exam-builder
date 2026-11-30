@@ -226,3 +226,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .switch-row .level-switch { flex: 1; }
 .tag.p1 { background: var(--accent-soft); font-weight: 600; }
 .switch-row .level-switch label { white-space: nowrap; padding: .3rem .2rem; font-size: .85rem; }
+.gen-cost { margin: .2rem 0 .6rem; padding: .5rem .65rem; border-radius: 6px; background: var(--warn-soft);
+  font-size: .88rem; line-height: 1.4; }
+.gen-cost .muted { display: block; margin-top: .2rem; font-size: .8rem; }

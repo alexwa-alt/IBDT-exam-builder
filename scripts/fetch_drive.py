@@ -35,6 +35,9 @@ SHORTCUT = "application/vnd.google-apps.shortcut"
 EXPORTS = {"application/vnd.google-apps.spreadsheet":
            ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx")}
 SKIP_FOLDERS = {"review", "reference", "generation-log"}   # outputs and private generator files, not inputs
+# The generator's running cost record (types, counts and dollars only; no question content) is the one file taken
+# from a skipped folder: the site shows it as cost estimates in the Generate dialog.
+KEEP_FROM_SKIPPED = {"generation-log": "costs.json"}
 REVIEW_FOLDER, REVIEW_NAME = "review", "DT_bank_review_pack.pdf"
 ALL = {"supportsAllDrives": True}
 LIST = {"supportsAllDrives": True, "includeItemsFromAllDrives": True}
@@ -125,6 +128,15 @@ def download(drive, file_id, dest, export=None):
     dest.write_bytes(buf.getvalue())
 
 
+def fetch_one(drive, folder_id, name, out):
+    """Download the file `name` from the folder, if it is there, to out/name. Returns 1 or 0."""
+    for f in children(drive, folder_id):
+        if f["name"] == name and f["mimeType"] != FOLDER:
+            download(drive, f["id"], out / name)
+            return 1
+    return 0
+
+
 def fetch(drive, folder_id, out, top=True):
     count = 0
     for f in children(drive, folder_id):
@@ -138,6 +150,8 @@ def fetch(drive, folder_id, out, top=True):
             continue
         if mime == FOLDER:
             if top and name in SKIP_FOLDERS:
+                if name in KEEP_FROM_SKIPPED:     # one small file from a skipped folder
+                    count += fetch_one(drive, f["id"], KEEP_FROM_SKIPPED[name], out)
                 continue
             count += fetch(drive, f["id"], out / name, top=False)
         elif mime in EXPORTS:

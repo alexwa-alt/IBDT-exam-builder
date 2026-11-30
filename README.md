@@ -156,6 +156,14 @@ above", or the same letter being the answer too often in a set. The number besid
 the bank already use it. Anything left blank is chosen to fill the bank's biggest gaps; when no command terms are
 chosen, Gemini is nudged towards the terms the bank uses least. Questions appear about 10 minutes later.
 
+**Cost estimate.** Above the Generate button the dialog shows what the request should cost, in US dollars with Thai
+baht in brackets, e.g. "about $1.27 (฿42) for 3 attempts", and, once there is enough history, the average cost per
+question that passes review (rejected drafts still cost money). The figures come from `generation-log/costs.json`
+in Drive: after every run the generator adds each question's own cost there (paid-key attempts only, the last 30
+of each type; types, counts and dollars, no question content), and the nightly site build encrypts it into the
+site. Until a type has two recorded attempts, the dialog shows rough figures from the first runs. The baht rate is
+`usd_to_thb` in `generator.yaml`: change it there when the rate moves.
+
 Both buttons start GitHub workflows. The request (and any photo) is encrypted with the staff password before it
 leaves the browser, so the public Actions page shows only scrambled text.
 
