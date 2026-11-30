@@ -102,7 +102,7 @@ def test_choose_target_and_case_study():
     c["refs"]["R1"] = 2
     assert coverage.choose_case_study(cat, TARGET, c, 2) is None
     with pytest.raises(ValueError):
-        coverage.choose_target(c, SYL, CFG, statements=["A3.2.1"])
+        coverage.choose_target(c, SYL, CFG, statements=["A3.2.1"], level="SL")
 
 
 class FakeGemini:
@@ -214,7 +214,7 @@ def test_drive_oauth_secret_must_be_complete(monkeypatch):
 def test_catalogue_topic_ids_accepts_names_and_ids():
     import catalogue
     assert catalogue.topic_ids(["A1.1", "B2.1 The design process", "Inclusive design", "Ergonomics (A1.1)",
-                                "A3.2", "nonsense"]) == ["A1.1", "B2.1", "C1.2"]
+                                "A3.2", "Production systems", "nonsense"]) == ["A1.1", "B2.1", "C1.2", "A3.2", "B4.1"]
 
 
 def test_out_of_credit_is_recognised():
@@ -580,3 +580,209 @@ def test_options_from_request_with_photo(tmp_path, monkeypatch):
     monkeypatch.setenv("PHOTO", "")
     with pytest.raises(ValueError):
         generate.options_from_request(argparse.Namespace(request=args.request), work)
+
+
+
+# ---------------------------------------------------------------- HL questions and the design challenge
+import build_bank  # noqa: E402
+
+HL_SYL = dict(SYL)
+for sid in ["C3.1.1", "C3.1.2", "B1.1.1", "B2.1.1", "B2.1.2", "B2.1.3"]:
+    HL_SYL[sid] = dict(SYL["A1.1.3"], id=sid, topic=sid.rsplit(".", 1)[0])
+for sid in ["A3.2.2", "B4.1.1", "B4.1.2"]:
+    HL_SYL[sid] = dict(SYL["A1.1.3"], id=sid, level="HL", topic=sid.rsplit(".", 1)[0])
+HL_CTS = dict(CTS, Analyse={"marks": [3, 4]}, Design={"marks": [3, 4, 5, 6]})
+
+
+def challenge_yaml():
+    return yaml.safe_load((ROOT / "tests" / "fixtures" / "challenge.yaml").read_text())
+
+
+def bank_check(q, tmp_path):
+    d = tmp_path / q["id"]
+    d.mkdir(exist_ok=True)
+    return build_bank.check(q, d, HL_SYL, HL_CTS)
+
+
+def hl_short():
+    q = question()
+    q["level"] = "HL"
+    q["parts"][2]["syllabus"] = ["A3.2.1"]
+    q["parts"][2]["question"] = q["parts"][2]["question"].replace("Explain", "Explain, using the gear ratio,", 1) \
+        if q["parts"][2]["question"].startswith("Explain") else q["parts"][2]["question"]
+    return q
+
+
+def test_hl_short_question_may_use_hl_content(tmp_path):
+    q = hl_short()
+    q["stimulus"][0]["text"] += " The legs lock with a lever."
+    errors, warnings = bank_check(q, tmp_path)
+    assert errors == [] and warnings == []
+    q["level"] = "SL"
+    errors, _ = bank_check(q, tmp_path)
+    assert any("HL only" in e for e in errors) and any("HL-only terms" in e for e in errors)
+
+
+def test_hl_short_without_hl_content_only_warns(tmp_path):
+    q = question()
+    q["level"] = "HL"
+    errors, warnings = bank_check(q, tmp_path)
+    assert errors == [] and any("could be tagged SL" in w for w in warnings)
+
+
+def test_design_challenge_passes_and_renders(tmp_path):
+    q = challenge_yaml()
+    errors, warnings = bank_check(q, tmp_path)
+    assert errors == [] and warnings == []
+    assert build_bank.is_challenge(q) and len(build_bank.parts_of(q)) == 5
+    assert extra_checks.check(q) == []
+    pages = build_bank.render_all(build_bank.question_stories(q, tmp_path / q["id"]), build_bank.Q_W)
+    assert [starts for _, starts in pages].count(True) == 2     # questions 2 and 3 start new numbers
+    ms = build_bank.render_all(build_bank.markscheme_stories(q), build_bank.MS_W)
+    assert [starts for _, starts in ms].count(True) == 2
+
+
+@pytest.mark.parametrize("change,message", [
+    (lambda q: q["questions"].pop(), "worth 6, 6, 18"),
+    (lambda q: q.update(level="SL"), "HL Paper 2 question"),
+    (lambda q: q["questions"][2]["parts"][2].update(marks=9), "at most [8]"),
+    (lambda q: q["questions"][1]["parts"][0].update(answer_space={"box_mm": 999}), "box_mm"),
+    (lambda q: q["questions"][0]["parts"][0].update(marks=7), "not a mark the HL specimen uses"),
+])
+def test_bad_design_challenges_are_caught(tmp_path, change, message):
+    q = challenge_yaml()
+    change(q)
+    errors, _ = bank_check(q, tmp_path)
+    assert any(message in e for e in errors), errors
+
+
+def test_challenge_terms_only_inside_a_challenge(tmp_path):
+    q = question()
+    q["parts"][2].update(command_term="Construct", question="Construct a problem statement for the stool.")
+    errors, _ = bank_check(q, tmp_path)
+    assert any("not in the department list" in e for e in errors)
+
+
+def test_extra_checks_want_the_specimen_challenge_shape():
+    q = challenge_yaml()
+    q["questions"][2]["parts"][1].pop("answer_space")
+    assert any("Design part with a box" in e for e in extra_checks.check(q))
+
+
+def to_challenge_draft(q):
+    """The challenge fixture written as Gemini's ChallengeDraft JSON."""
+    def blocks(stimulus):
+        out = []
+        for b in stimulus:
+            if "text" in b:
+                out.append({"kind": "text", "text": b["text"]})
+            elif "note" in b:
+                out.append({"kind": "note", "text": b["note"]})
+            elif "bullets" in b:
+                out.append({"kind": "bullets", "bullets": b["bullets"]})
+            elif "table" in b:
+                out.append({"kind": "table", "table_caption": b["table"]["caption"], "table_rows": b["table"]["rows"]})
+        return out
+
+    def part(p):
+        d = {k: p[k] for k in ("label", "marks", "command_term", "syllabus", "question", "answers", "notes")}
+        sp = p.get("answer_space") or {}
+        if "box_mm" in sp:
+            d.update(answer_kind="box", box_height_mm=sp["box_mm"])
+        elif "table" in sp:
+            d.update(answer_kind="table", table_columns=sp["table"]["columns"], table_rows=sp["table"].get("rows"))
+        else:
+            d["answer_kind"] = "lines"
+        return d
+    return {"title": q["title"], "difficulty": q["difficulty"], "source_note": "Fictional.",
+            "stimulus": blocks(q["stimulus"]),
+            "questions": [{"heading": b["heading"], "stimulus": blocks(b.get("stimulus") or []),
+                           "parts": [part(p) for p in b["parts"]]} for b in q["questions"]]}
+
+
+def test_challenge_draft_converts_and_passes():
+    from schema import ChallengeDraft
+    draft = ChallengeDraft.model_validate(to_challenge_draft(challenge_yaml()))
+    target = {"level": "HL", "kind": "challenge", "marks": 30, "difficulty": 2, "statements": ["B2.1.1"]}
+    q = convert.to_question(draft, "shade-canopy", target=target, case_study=None, model="m")
+    assert q["type"] == "design-challenge" and q["level"] == "HL" and q["marks"] == 30
+    assert q["questions"][0]["parts"][0]["label"] == ""
+    assert q["questions"][2]["parts"][1]["answer_space"]["box_mm"] == 150
+    assert yaml.safe_load(convert.to_yaml(q)) == q
+    assert generate.validate(q, HL_SYL, HL_CTS, cov(), CFG) == []
+
+
+def test_hl_short_draft_keeps_its_level():
+    q = convert.to_question(good(), "stool", target=dict(TARGET, level="HL"), case_study=None, model="m")
+    assert q["level"] == "HL" and "type" not in q and q["source"]["target"]["level"] == "HL"
+
+
+def test_choose_target_levels_and_kinds():
+    import random
+    syl = dict(HL_SYL)
+    c = coverage.coverage([], syl)
+    rng = random.Random(3)
+    t = coverage.choose_target(c, syl, CFG, rng, level="HL", kind="short")
+    assert t["level"] == "HL" and t["kind"] == "short" and t["marks"] in (6, 10)
+    assert any(syl[s]["level"] == "HL" for s in t["statements"])
+    t = coverage.choose_target(c, syl, CFG, rng, kind="challenge")
+    assert (t["level"], t["kind"], t["marks"]) == ("HL", "challenge", 30) and "suggested_terms" not in t
+    t = coverage.choose_target(c, syl, CFG, rng, statements=["A1.1.3"], level="HL", kind="short")
+    assert any(syl[s]["level"] == "HL" for s in t["statements"])        # HL content added
+    assert coverage.choose_target(c, syl, CFG, rng, statements=["A3.2.1"])["level"] == "HL"
+    assert coverage.choose_target(c, syl, CFG, rng, level="HL")["kind"] == "challenge"   # none in the bank yet
+    with pytest.raises(ValueError):
+        coverage.choose_target(c, syl, CFG, rng, statements=["A3.2.1"], level="SL")
+    assert coverage.choose_target(c, syl, CFG, rng)["level"] == "SL"      # empty bank: SL is furthest below
+
+
+def test_coverage_counts_levels_kinds_and_challenge_parts():
+    c = coverage.coverage([dict(challenge_yaml()), dict(question(), level="HL")], HL_SYL)
+    assert c["levels"] == {"HL": 2} and c["kinds"] == {"challenge": 1, "short": 1}
+    assert c["statements"]["A3.2.1"] == 1 and c["terms"]["Construct"] == 2
+    assert c["hl_marks"] == {6: 1} and not c["marks"]
+
+
+def test_rules_and_prompts_follow_the_level():
+    sl = generate.rules_text(TARGET, HL_SYL)
+    hl = generate.rules_text(dict(TARGET, level="HL", kind="short"), HL_SYL)
+    assert "banned in SL questions" in sl and "A3.2" not in sl and "50 marks" in sl
+    assert "banned in SL questions" not in hl and "HL only: `A3.2.1–2, B4.1.1–2`" in hl and "80 marks" in hl
+    ch = generate.writer_prompt({"level": "HL", "kind": "challenge", "marks": 30, "difficulty": 2,
+                                 "statements": ["B2.1.1"]}, None, [], cov(), HL_SYL, "")
+    assert "DESIGN CHALLENGE" in ch and "6, 6 and 18" in ch and "$" not in ch
+    w = generate.writer_prompt(dict(TARGET, level="HL", kind="short"), None, [], cov(), HL_SYL, "")
+    assert "Higher Level Paper 2" in w and "$" not in w
+    r = generate.reviewer_prompt(challenge_yaml(), {"level": "HL", "kind": "challenge", "marks": 30,
+                                                    "difficulty": 2, "statements": ["B2.1.1"]}, HL_SYL)
+    assert "design challenge" in r and "$" not in r
+
+
+def test_challenge_loop_uses_challenge_schema_and_hl_specimen():
+    seen = []
+
+    class Gem(FakeGemini):
+        def ask(self, contents, schema, temperature=None):
+            seen.append((schema.__name__, contents[0] if contents else None))
+            return super().ask(contents, schema, temperature)
+    gem = Gem([to_challenge_draft(challenge_yaml()), {"passed": True, "problems": [], "fixes": []}])
+    target = {"level": "HL", "kind": "challenge", "marks": 30, "difficulty": 2, "statements": ["B2.1.1"]}
+    q, result = generate.write_one(gem, target, None, [], cov(), HL_SYL, HL_CTS, CFG, "",
+                                   lambda level: [f"specimen {level}"], {"steps": []})
+    assert result == "passed" and q["type"] == "design-challenge"
+    assert seen[0] == ("ChallengeDraft", "specimen HL") and seen[1][0] == "Review"
+
+
+def test_options_from_request_level_and_type(monkeypatch):
+    import argparse
+    import time
+    salt = os.urandom(16)
+    req = {"kind": "generate", "sent": time.time() * 1000, "count": 1, "level": "HL", "question_type": "challenge"}
+    monkeypatch.setenv("SITE_PASSWORD", "pw-123456")
+    args = argparse.Namespace(request=request_crypto.seal_request(req, "pw-123456", salt, 100_000))
+    generate.options_from_request(args, Path("."))
+    assert args.level == "HL" and args.kind == "challenge"
+    req.update(level="XL", question_type="anything")
+    args = argparse.Namespace(request=request_crypto.seal_request(req, "pw-123456", salt, 100_000))
+    generate.options_from_request(args, Path("."))
+    assert args.level is None and args.kind is None

@@ -7,11 +7,14 @@
 const DTPaper = (() => {
   const PAGE_W = 210, LEFT = 18, NUM_W = 13, Q_X = LEFT + NUM_W, Q_W = 161, MS_X = LEFT, MS_W = 174;
   const TOP = 20, BOTTOM = 277, FOOTER_Y = 287;
-  const MINUTES_PER_MARK = 1.8;
+  // Official times for a complete paper; other totals get the same time per mark.
+  const OFFICIAL = { SL: { marks: 50, minutes: 90 }, HL: { marks: 80, minutes: 150 } };
+  const MINUTES_PER_MARK = { SL: 1.8, HL: 1.875 };
   const LEVELS = { SL: 'Standard level', HL: 'Higher level' };
 
-  function duration(marks) {
-    const total = Math.round(marks * MINUTES_PER_MARK);
+  function duration(marks, level = 'SL') {
+    const o = OFFICIAL[level];
+    const total = o && marks === o.marks ? o.minutes : Math.round(marks * (MINUTES_PER_MARK[level] || 1.8));
     const h = Math.floor(total / 60), m = total % 60;
     const parts = [];
     if (h) parts.push(h + (h === 1 ? ' hour' : ' hours'));
@@ -36,7 +39,7 @@ const DTPaper = (() => {
     doc.text('Paper ' + opts.paper, LEFT, y); y += 8;
     doc.text('Practice paper', LEFT, y); y += 14;
     doc.setFontSize(12);
-    doc.text(duration(marks), LEFT, y); y += 16;
+    doc.text(duration(marks, opts.level), LEFT, y); y += 16;
 
     // Candidate name box
     doc.setFontSize(10); doc.text('Candidate name', LEFT, y); y += 2;
@@ -74,6 +77,21 @@ const DTPaper = (() => {
     }
   }
 
+  // A bank item's pages split into numbered questions: a design challenge marks the first page of each later
+  // question with new_number, so it prints as several consecutive question numbers.
+  function groups(pages) {
+    const out = [];
+    pages.forEach((p, k) => { if (k === 0 || p.new_number) out.push([]); out[out.length - 1].push(p); });
+    return out;
+  }
+  const numbersIn = q => q.numbers || Math.max(1, groups(q.pages).length);
+  // First question number of each item, e.g. [1, 2, ..., 7, 8] when the eighth item is a challenge (8-10).
+  function firstNumbers(qs) {
+    let n = 1;
+    return qs.map(q => { const first = n; n += numbersIn(q); return first; });
+  }
+  const numberLabel = (first, q) => numbersIn(q) > 1 ? `${first}–${first + numbersIn(q) - 1}` : String(first);
+
   // Scale a {w_mm, h_mm} image to the given width.
   const fit = (img, width) => ({ w: width, h: img.h_mm * width / img.w_mm });
 
@@ -104,16 +122,19 @@ const DTPaper = (() => {
     cover(doc, opts, marks);
 
     // Questions: each starts on a new page.
+    const firsts = firstNumbers(qs);
     qs.forEach((q, i) => {
-      doc.addPage();
-      let y = TOP;
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
-      doc.text(String(i + 1) + '.', LEFT, y + 4.2);
-      q.pages.forEach((p, k) => {
-        const { w, h } = fit(p, Q_W);
-        if (k > 0 && y + h > BOTTOM) { doc.addPage(); y = TOP; }
-        draw(p, Q_X, y, w, h);
-        y += h + 2;
+      groups(q.pages).forEach((group, g) => {
+        doc.addPage();
+        let y = TOP;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
+        doc.text(String(firsts[i] + g) + '.', LEFT, y + 4.2);
+        group.forEach((p, k) => {
+          const { w, h } = fit(p, Q_W);
+          if (k > 0 && y + h > BOTTOM) { doc.addPage(); y = TOP; }
+          draw(p, Q_X, y, w, h);
+          y += h + 2;
+        });
       });
     });
     const lastPaperPage = doc.getNumberOfPages();
@@ -129,20 +150,26 @@ const DTPaper = (() => {
                `practice paper (${marks} marks)`, LEFT, y);
       doc.setTextColor(0); y += 10;
       qs.forEach((q, i) => {
-        const first = q.ms[0] ? fit(q.ms[0], MS_W).h : 0;
-        if (y + 9 + first > BOTTOM) { doc.addPage(); y = TOP; }
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
-        doc.text(safe(`Question ${i + 1}: ${q.title}`), LEFT, y + 4.2);
-        y += 8;
+        const heading = (g, first) => {
+          const fh = first ? fit(first, MS_W).h : 0;
+          if (y + 9 + fh > BOTTOM) { doc.addPage(); y = TOP; }
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
+          doc.text(safe(`Question ${firsts[i] + g}: ${q.title}`), LEFT, y + 4.2);
+          y += 8;
+        };
         if (!q.ms.length) {
+          heading(0, null);
           doc.setFont('helvetica', 'italic'); doc.setFontSize(10);
           doc.text('No markscheme available for this question.', LEFT, y + 4); y += 10;
         }
-        q.ms.forEach((p, k) => {
-          const { w, h } = fit(p, MS_W);
-          if (k > 0 && y + h > BOTTOM) { doc.addPage(); y = TOP; }
-          draw(p, MS_X, y, w, h);
-          y += h + 6;
+        groups(q.ms).forEach((group, g) => {
+          heading(g, group[0]);
+          group.forEach((p, k) => {
+            const { w, h } = fit(p, MS_W);
+            if (k > 0 && y + h > BOTTOM) { doc.addPage(); y = TOP; }
+            draw(p, MS_X, y, w, h);
+            y += h + 6;
+          });
         });
       });
     }
@@ -165,5 +192,5 @@ const DTPaper = (() => {
   const fileName = (opts, marks) =>
     `DT_${opts.level}_Paper${opts.paper}_practice_${marks}marks.pdf`;
 
-  return { build, duration, fileName, MINUTES_PER_MARK };
+  return { build, duration, fileName, groups, firstNumbers, numberLabel, numbersIn, LEVELS };
 })();

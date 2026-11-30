@@ -1,12 +1,7 @@
 # Question-writing rules (all mandatory)
 
 ### 5.1 Paper structure
-- SL Paper 2 = **50 marks in 1 h 30 min**: five 6-mark questions then two 10-mark questions.
-- Each question stands alone: a short **case study (stimulus)** with figures/tables/data, then parts (a), (b), (c)…
-- Each question is **exactly 6 or 10 marks**. Each part is **at most [4]**. Parts sum exactly to the total.
-- 6-mark patterns: **1+2+3** (State/Identify → Outline/Describe → Explain/Evaluate) or **1+1+2+2**.
-- 10-mark patterns: **2+2+2+4** or **1+2+3+4**, last part a 4-mark **Evaluate, Analyse or Justify**.
-- Early parts recall/understanding; later parts application and judgement.
+$structure
 
 ### 5.2 Command terms
 The command term is the **first word of the question**, or the word after the first comma in
@@ -32,26 +27,19 @@ The command term is the **first word of the question**, or the word after the fi
 Other mark values only produce a warning. **Never** use "Discuss", "Determine" or any unlisted term.
 Wording must match command term and marks ("Outline two…" only for [2]).
 
-### 5.3 Syllabus statements (SL only)
-Every part lists the statement ids it assesses, e.g. `[A1.1.3, B1.1.2]`. Valid SL ids:
+### 5.3 Syllabus statements ($level_name)
+Every part lists the statement ids it assesses, e.g. `[A1.1.3, B1.1.2]`. Valid ids for this question:
 
-`A1.1.1–7, A2.1.1–5, A2.2.1–6, A3.1.1–9, B1.1.1–5, B2.1.1–15, B2.2.1–6, B3.1.1–4, C1.1.1–3,
-C1.2.1–3, C2.1.1–4, C2.2.1–5, C3.1.1–7`
+`$valid_ids`
 
-Anything else (including HL ids) is rejected. Take the statement wording from `DT_IB_Strands.xlsx` and
-check that each part genuinely assesses the statements it cites.
+$statement_rule Take the statement wording from `DT_IB_Strands.xlsx` and check that each part genuinely
+assesses the statements it cites.
 
 ### 5.4 Banned words
 Matched at the **start of any word, anywhere** in the file (stimulus, answers, notes): e.g. *leverage*,
 *inventory*, *gearbox* all fail.
 
-- **HL-only:** gear, lever, pulley, linkage, cam follower, young's modulus, safety factor, factor of
-  safety, four-pleasure, attract/converse, act model, life-cycle analysis, life cycle analysis,
-  cradle-to-grave, injection mould, blow mould, rotational mould, extrusion, casting, production system,
-  mass production, batch production, design for assembly, design for manufacture, design for process,
-  op-amp, microcontroller, transistor, cantilever, stress-strain, yield strength, internet of things,
-  4d print, welding, welded
-- **Old syllabus:** rogers, product champion, entrepreneur, inventor, sustaining innovation, disruptive,
+$hl_banned- **Old syllabus:** rogers, product champion, entrepreneur, inventor, sustaining innovation, disruptive,
   process innovation, end-of-pipe, converging technolog, conceptual model, instrumented model,
   eco-design, maturity, green legislation, design for materials, technology push, market pull,
   eco-label, radical innovation, incremental innovation, dominant design, ashby, poka-yoke
@@ -62,13 +50,7 @@ case-study text** to avoid them.
 ### 5.5 Term taught (site "taught so far" filter)
 A question appears only once **all** its statements are taught.
 
-| Term | Statements |
-|---|---|
-| Yr 12 1.1 | A1.1, A2.1, A2.2.1–2, B1.1, B2.1, B2.2, C3.1.1–2, C3.1.5–7 |
-| Yr 12 1.2 | A2.2.3–6 |
-| Yr 12 2.1 | A3.1.1–8, B3.1 |
-| Yr 12 3.1 | C1.1, C1.2, C3.1.3–4 |
-| Yr 13 1.1 | A3.1.9, C2.1, C2.2 |
+$term_table
 
 ### 5.6 Stimulus and style
 - Base on a past-paper case study (§4). Keep the real product facts; add a **data table** where it
@@ -78,7 +60,7 @@ A question appears only once **all** its statements are taught.
   (10-mark questions may use up to 3).
 - Neutral, precise, short sentences, like the specimen.
 - Every part is about the case study, not pure recall. Every answer must be supportable from the
-  stimulus plus SL syllabus knowledge.
+  stimulus plus $level_name syllabus knowledge.
 - Figures and tables are numbered from 1 **within each question** and every one must be referred to by
   number in a part. Don't number the question; don't draw answer lines (the build adds them).
 - Difficulty: 1 foundation, 2 standard, **3 challenging = unfamiliar context, data interpretation or

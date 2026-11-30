@@ -7,6 +7,7 @@ import re
 
 PATTERNS = {6: [[1, 2, 3], [1, 1, 2, 2]], 10: [[2, 2, 2, 4], [1, 2, 3, 4]]}
 WORDS = {6: (120, 250), 10: (200, 350)}
+CHALLENGE_WORDS = (300, 650)          # the whole design-challenge scenario (all its stimulus text)
 JUDGEMENT = {"Evaluate", "Analyse", "Justify"}
 BANNED_TERMS = {"Discuss", "Determine"}
 DATA_NOTE = "data written for this practice paper"
@@ -16,9 +17,23 @@ def plain(t):
     return re.sub(r"<[^>]+>", "", str(t)).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
 
 
+def all_parts(q):
+    if q.get("type") == "design-challenge":
+        return [p for b in q.get("questions") or [] for p in b.get("parts") or []]
+    return q.get("parts", [])
+
+
+def all_stimulus(q):
+    out = list(q.get("stimulus") or [])
+    if q.get("type") == "design-challenge":
+        for b in q.get("questions") or []:
+            out += b.get("stimulus") or []
+    return out
+
+
 def stimulus_words(q):
     n = 0
-    for b in q["stimulus"]:
+    for b in all_stimulus(q):
         if "text" in b:
             n += len(plain(b["text"]).split())
         elif "bullets" in b:
@@ -26,38 +41,73 @@ def stimulus_words(q):
     return n
 
 
+def name(p):
+    return f"part ({p['label']})" if p.get("label") else f"the {p['command_term']} part"
+
+
+def check_challenge(q):
+    """Extra rules for a generated design challenge, following the HL specimen (questions 8-10)."""
+    errors = []
+    blocks = q.get("questions") or []
+    if len(blocks) == 3:
+        first, second, third = (b.get("parts") or [] for b in blocks)
+        if not any(p["command_term"] == "Analyse" and "table" in (p.get("answer_space") or {}) for p in first):
+            errors.append("question 1 of the challenge must be an Analyse part (product analysis) with a "
+                          "strengths/weaknesses table to fill in")
+        if not any(p["command_term"] == "Construct" for p in second):
+            errors.append("question 2 of the challenge must ask the student to Construct a problem statement")
+        if not any(p["command_term"] == "Design" and "box_mm" in (p.get("answer_space") or {}) for p in third):
+            errors.append("question 3 of the challenge needs a Design part with a box for the drawing")
+        if third and third[-1]["command_term"] != "Evaluate":
+            errors.append("the last part of the challenge must be the Evaluate part")
+        if not any("table" in (p.get("answer_space") or {}) for p in third):
+            errors.append("question 3 of the challenge needs a design specification table to fill in")
+    for b in blocks:
+        parts = b.get("parts") or []
+        labels = [p.get("label") or "" for p in parts]
+        want = [""] if len(parts) == 1 else [chr(ord("a") + i) for i in range(len(parts))]
+        if labels != want:
+            errors.append(f"part labels {labels} in '{b.get('heading', '')}' should be {want}")
+    return errors
+
+
 def check(q, used_refs=None, max_per_case=2, used_ids=()):
     """Returns a list of error strings (empty = passes)."""
     errors = []
     marks = q.get("marks")
-    parts = q.get("parts", [])
-    pattern = [p["marks"] for p in parts]
-    if marks in PATTERNS and pattern not in PATTERNS[marks]:
-        allowed = " or ".join("+".join(map(str, x)) for x in PATTERNS[marks])
-        errors.append(f"mark pattern {'+'.join(map(str, pattern))} is not {allowed}")
-    if marks == 10 and parts and (parts[-1]["marks"] != 4 or parts[-1]["command_term"] not in JUDGEMENT):
-        errors.append("the last part of a 10-mark question must be a 4-mark Evaluate, Analyse or Justify")
-    labels = [p["label"] for p in parts]
-    if labels != [chr(ord("a") + i) for i in range(len(parts))]:
-        errors.append(f"part labels {labels} should be a, b, c… in order")
+    challenge = q.get("type") == "design-challenge"
+    parts = all_parts(q)
+    if challenge:
+        errors += check_challenge(q)
+    else:
+        pattern = [p["marks"] for p in parts]
+        if marks in PATTERNS and pattern not in PATTERNS[marks]:
+            allowed = " or ".join("+".join(map(str, x)) for x in PATTERNS[marks])
+            errors.append(f"mark pattern {'+'.join(map(str, pattern))} is not {allowed}")
+        if marks == 10 and parts and (parts[-1]["marks"] != 4 or parts[-1]["command_term"] not in JUDGEMENT):
+            errors.append("the last part of a 10-mark question must be a 4-mark Evaluate, Analyse or Justify")
+        labels = [p["label"] for p in parts]
+        if labels != [chr(ord("a") + i) for i in range(len(parts))]:
+            errors.append(f"part labels {labels} should be a, b, c… in order")
     for p in parts:
         if p["command_term"] in BANNED_TERMS:
-            errors.append(f"part ({p['label']}): '{p['command_term']}' is not allowed")
+            errors.append(f"{name(p)}: '{p['command_term']}' is not allowed")
         if len(p.get("answers", [])) <= p["marks"]:
-            errors.append(f"part ({p['label']}): give more marking points than marks "
+            errors.append(f"{name(p)}: give more marking points than marks "
                           f"({len(p.get('answers', []))} points for [{p['marks']}])")
-        if p["marks"] >= 3 and p["command_term"] in JUDGEMENT | {"Explain"} and "[" not in p.get("notes", ""):
-            errors.append(f"part ({p['label']}): notes must say how marks are awarded, e.g. 'Award [1] for…'")
+        if p["marks"] >= 3 and p["command_term"] in JUDGEMENT | {"Explain", "Construct", "Design"} \
+                and "[" not in p.get("notes", ""):
+            errors.append(f"{name(p)}: notes must say how marks are awarded, e.g. 'Award [1] for…'")
         if p["command_term"] == "Evaluate":
             joined = " ".join(p["answers"])
             if not all(k in joined for k in ("Strength", "Limitation", "Conclusion")):
-                errors.append(f"part ({p['label']}): Evaluate answers need Strength:, Limitation: and Conclusion: points")
+                errors.append(f"{name(p)}: Evaluate answers need Strength:, Limitation: and Conclusion: points")
 
     # Tables and figures: numbered 1, 2, … in order, and each one referred to in some part.
     questions_text = " ".join(plain(p["question"]) for p in parts)
     for kind, key in (("Table", "table"), ("Figure", "figure")):
         caps = []
-        for b in q["stimulus"]:
+        for b in all_stimulus(q):
             if key == "table" and "table" in b:
                 caps.append(b["table"].get("caption", ""))
             elif key == "figure" and "figure" in b:
@@ -77,22 +127,23 @@ def check(q, used_refs=None, max_per_case=2, used_ids=()):
         for n in {int(x) for x in re.findall(rf"\b{kind}\s+(\d+)", questions_text)} - set(nums):
             errors.append(f"a part refers to {kind} {n}, which does not exist")
 
-    tables = [b for b in q["stimulus"] if "table" in b]
+    tables = [b for b in all_stimulus(q) if "table" in b]
     if not tables:
         errors.append("add at least one data table (generated questions have no pictures)")
     else:
-        notes = " ".join(plain(b["note"]).lower() for b in q["stimulus"] if "note" in b)
+        notes = " ".join(plain(b["note"]).lower() for b in all_stimulus(q) if "note" in b)
         if DATA_NOTE not in notes:
             errors.append("end the stimulus with the note 'Data written for this practice paper.'")
     if q.get("difficulty") == 3 and not any(re.search(r"\bTable\s+\d", plain(p["question"])) and p["marks"] >= 2
                                             for p in parts):
         errors.append("difficulty 3 needs a part worth [2] or more that uses data from a table")
 
-    if marks in WORDS:
-        lo, hi = WORDS[marks]
+    if challenge or marks in WORDS:
+        lo, hi = CHALLENGE_WORDS if challenge else WORDS[marks]
         n = stimulus_words(q)
         if not lo <= n <= hi:
-            errors.append(f"stimulus text is {n} words; aim for {lo}–{hi} for a {marks}-mark question")
+            what = "design challenge" if challenge else f"{marks}-mark question"
+            errors.append(f"stimulus text is {n} words; aim for {lo}–{hi} for a {what}")
 
     if q.get("id") in used_ids:
         errors.append(f"id {q.get('id')!r} is already in the bank")

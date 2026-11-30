@@ -64,7 +64,7 @@ const DTWord = (() => {
       para(text(level, { size: 30 }), { spacing: { after: 100 } }),
       para(text('Paper ' + opts.paper, { size: 30 }), { spacing: { after: 100 } }),
       para(text('Practice paper', { size: 30 }), { spacing: { after: 280 } }),
-      para(text(DTPaper.duration(marks), { size: 24 }), { spacing: { after: 400 } }),
+      para(text(DTPaper.duration(marks, opts.level), { size: 24 }), { spacing: { after: 400 } }),
       para(text('Candidate name', { size: 20 }), { spacing: { after: 60 } }),
       new d.Table({
         width: { size: twip(174), type: d.WidthType.DXA }, columnWidths: [twip(174)],
@@ -86,7 +86,8 @@ const DTWord = (() => {
     ];
 
     // ---- Questions: each on a new page, number in a 13 mm column beside the page images.
-    qs.forEach((q, i) => {
+    const firsts = DTPaper.firstNumbers(qs);
+    qs.forEach((q, i) => DTPaper.groups(q.pages).forEach((group, g) => {
       children.push(para([], { pageBreakBefore: true }));
       children.push(new d.Table({
         width: { size: twip(NUM_W + Q_W), type: d.WidthType.DXA },
@@ -95,13 +96,13 @@ const DTWord = (() => {
         rows: [new d.TableRow({ cantSplit: false, children: [
           new d.TableCell({ width: { size: twip(NUM_W), type: d.WidthType.DXA }, borders: noBorders,
                             margins: { top: 0, bottom: 0, left: 0, right: 0 },
-                            children: [para(text(`${i + 1}.`, { bold: true, size: 24 }))] }),
+                            children: [para(text(`${firsts[i] + g}.`, { bold: true, size: 24 }))] }),
           new d.TableCell({ width: { size: twip(Q_W), type: d.WidthType.DXA }, borders: noBorders,
                             margins: { top: 0, bottom: 0, left: 0, right: 0 },
-                            children: q.pages.map(p => image(p, Q_W)) }),
+                            children: group.map(p => image(p, Q_W)) }),
         ] })],
       }));
-    });
+    }));
 
     // ---- Markscheme
     if (opts.markscheme) {
@@ -109,10 +110,16 @@ const DTWord = (() => {
       children.push(para(text(`Design technology – ${level} – Paper ${opts.paper} – practice paper ` +
                               `(${marks} marks)`, { size: 18, color: '5A5A5A' }), { spacing: { after: 240 } }));
       qs.forEach((q, i) => {
-        children.push(para(text(`Question ${i + 1}: ${q.title}`, { bold: true, size: 24 }),
-                           { keepNext: true, spacing: { before: i ? 240 : 0, after: 120 } }));
-        if (!q.ms.length) children.push(para(text('No markscheme available for this question.', { italics: true })));
-        q.ms.forEach(p => children.push(image(p, MS_W)));
+        const heading = g => children.push(para(text(`Question ${firsts[i] + g}: ${q.title}`, { bold: true, size: 24 }),
+                                                { keepNext: true, spacing: { before: i || g ? 240 : 0, after: 120 } }));
+        if (!q.ms.length) {
+          heading(0);
+          children.push(para(text('No markscheme available for this question.', { italics: true })));
+        }
+        DTPaper.groups(q.ms).forEach((group, g) => {
+          heading(g);
+          group.forEach(p => children.push(image(p, MS_W)));
+        });
       });
     }
 

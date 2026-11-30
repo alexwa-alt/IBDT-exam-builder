@@ -1,4 +1,7 @@
-"""Write new SL Paper 2 practice questions with Gemini and add them to the bank as drafts.
+"""Write new SL or HL Paper 2 practice questions with Gemini and add them to the bank as drafts.
+
+A question is SL or HL (--level), and either a short 6/10-mark question or, for HL, the 30-mark design
+challenge that ends HL Paper 2 (--kind challenge). Without them the bank's gaps decide (generator.yaml).
 
 For each question:
   1. work out what the bank is short of (coverage.py) and pick a target and a past-paper case study;
@@ -15,7 +18,8 @@ A question can instead be based on a product photo (the website's "A product pho
 sees the photo, writes the stimulus around that product, and the photo is saved beside question.yaml as Figure 1.
 
 Usage:
-  python scripts/generator/generate.py [--count 1] [--marks 6|10] [--difficulty 1|2|3]
+  python scripts/generator/generate.py [--count 1] [--level SL|HL] [--kind short|challenge]
+                                       [--marks 6|10] [--difficulty 1|2|3]
                                        [--statements A1.1.3,B2.1.4] [--case-study 26M.2.SL.TZ1.6]
                                        [--command-terms Explain,Evaluate]
                                        [--photo product.jpg [--product-note "..."] [--photo-credit "..."]]
@@ -45,7 +49,7 @@ sys.path.insert(0, str(HERE))
 import convert  # noqa: E402
 import coverage  # noqa: E402
 import extra_checks  # noqa: E402
-from schema import Draft, Review  # noqa: E402
+from schema import ChallengeDraft, Draft, Review  # noqa: E402
 
 PROMPTS = HERE / "prompts"
 
@@ -91,13 +95,13 @@ def validate(q, syl, cts, cov, cfg, files=None, target=None):
         q2 = yaml.safe_load((qdir / "question.yaml").read_text(encoding="utf-8"))
         errors, _warnings = build_bank.check(q2, qdir, syl, cts)
         errors += extra_checks.check(q2, cov["refs"], cfg["max_questions_per_case_study"], cov["ids"])
-        used = {p.get("command_term") for p in q2.get("parts", [])}
+        used = {p.get("command_term") for p in build_bank.parts_of(q2)}
         for t in (target or {}).get("command_terms") or []:
             if t not in used:
                 errors.append(f"the teacher asked for the command term {t!r}: start at least one part with it")
         try:
-            build_bank.render(build_bank.question_story(q2, qdir), build_bank.Q_W)
-            build_bank.render(build_bank.markscheme_story(q2), build_bank.MS_W)
+            build_bank.render_all(build_bank.question_stories(q2, qdir), build_bank.Q_W)
+            build_bank.render_all(build_bank.markscheme_stories(q2), build_bank.MS_W)
         except Exception as e:  # noqa: BLE001
             errors.append(f"the question could not be drawn (check markup): {' '.join(str(e).split())[:200]}")
     return errors
@@ -105,7 +109,109 @@ def validate(q, syl, cts, cov, cfg, files=None, target=None):
 
 # ------------------------------------------------------------------ prompts
 def statements_block(ids, syl):
-    return "\n".join(f"- {s} ({syl[s]['topic']} {syl[s]['topic_title']}): {syl[s]['text']}" for s in ids)
+    return "\n".join(f"- {s} ({syl[s]['topic']} {syl[s]['topic_title']}"
+                     f"{', HL only' if syl[s].get('level') == 'HL' else ''}): {syl[s]['text']}" for s in ids)
+
+
+SL_STRUCTURE = """- SL Paper 2 = **50 marks in 1 h 30 min**: five 6-mark questions then two 10-mark questions.
+- Each question stands alone: a short **case study (stimulus)** with figures/tables/data, then parts (a), (b), (c)…
+- Each question is **exactly 6 or 10 marks**. Each part is **at most [4]**. Parts sum exactly to the total.
+- 6-mark patterns: **1+2+3** (State/Identify → Outline/Describe → Explain/Evaluate) or **1+1+2+2**.
+- 10-mark patterns: **2+2+2+4** or **1+2+3+4**, last part a 4-mark **Evaluate, Analyse or Justify**.
+- Early parts recall/understanding; later parts application and judgement."""
+
+HL_STRUCTURE = """- HL Paper 2 = **80 marks in 2 h 30 min**: five 6-mark questions and two 10-mark questions (questions 1-7),
+  then a 30-mark design challenge (questions 8-10). You are writing one of questions 1-7.
+- Each question stands alone: a short **case study (stimulus)** with figures/tables/data, then parts (a), (b), (c)…
+- Each question is **exactly 6 or 10 marks**. Each part is **at most [4]**. Parts sum exactly to the total.
+- 6-mark patterns: **1+2+3** (State/Identify → Outline/Describe → Explain/Evaluate) or **1+1+2+2**.
+- 10-mark patterns: **2+2+2+4** or **1+2+3+4**, last part a 4-mark **Evaluate, Analyse or Justify**.
+- HL questions 1-7 mix SL and HL content (the specimen asks about gear systems, factor of safety, Young's modulus,
+  the four-pleasure framework and subtractive manufacturing). **This question must genuinely assess at least one
+  HL-only statement**, applied to the case study, not as bare recall.
+- Early parts recall/understanding; later parts application and judgement."""
+
+CHALLENGE_STRUCTURE = """- HL Paper 2 = **80 marks in 2 h 30 min**: questions 1-7 (five 6-mark, two 10-mark), then the
+  **design challenge** (questions 8-10, 30 marks), which you are writing. It is one design scenario followed by
+  three numbered questions, as in the specimen (a rainwater-harvesting system for a village):
+  - question 1 "Product analysis" [6]: Analyse the strengths and weaknesses of two existing products;
+  - question 2 "Analyse the challenge" [6]: Construct a problem statement summarizing the analysis and the design
+    intentions;
+  - question 3 [18]: (a) Construct design specifications with essential and desirable criteria [5]; (b) Design a
+    solution as a labelled, annotated formal drawing [5]; (c) Evaluate the impact of the design on the users [8].
+- Parts in the design challenge may be worth up to [8]; the mark patterns and the [4] limit of questions 1-7 do
+  not apply. A question with one part has an empty label; question 3's parts are a, b, c.
+- The scenario gives the users (personas and their needs), the constraints, and the resources and materials
+  available, so a student can design from it under exam conditions. It may draw on SL and HL content."""
+
+
+def compress_ids(ids):
+    """['A1.1.1', 'A1.1.2', 'A1.1.3', 'B2.1.5'] -> 'A1.1.1–3, B2.1.5'."""
+    by_topic = {}
+    for sid in ids:
+        topic, n = sid.rsplit(".", 1)
+        by_topic.setdefault(topic, []).append(int(n))
+    out = []
+    for topic in sorted(by_topic):
+        nums = sorted(by_topic[topic])
+        runs, start = [], nums[0]
+        for a, b in zip(nums, nums[1:] + [None]):
+            if b != a + 1:
+                runs.append(f"{start}" if start == a else f"{start}–{a}")
+                start = b
+        out.append(", ".join(f"{topic}.{r}" for r in runs))
+    return ", ".join(out)
+
+
+def valid_ids(target, syl):
+    """The statement ids this question may cite: SL ones for SL, all of them for HL (HL-only listed apart)."""
+    allowed = coverage.SL_TOPICS + (coverage.HL_ONLY_TOPICS if target.get("level") == "HL" else [])
+    sl = [s for s, x in syl.items() if x["topic"] in allowed and x.get("level") == "SL"]
+    hl = [s for s, x in syl.items() if x["topic"] in allowed and x.get("level") == "HL"] \
+        if target.get("level") == "HL" else []
+    text = compress_ids(sl) if sl else "(none)"
+    if hl:
+        text = f"SL and HL: {text}`\n\nHL only: `{compress_ids(hl)}"
+    return text, sl + hl
+
+
+def term_table(ids, syl, terms=None):
+    rows = {}
+    for sid in ids:
+        rows.setdefault(syl[sid].get("term") or "not yet scheduled", []).append(sid)
+    order = list(terms or []) + ["not yet scheduled"]
+    lines = ["| Term | Statements |", "|---|---|"]
+    for t in sorted(rows, key=lambda t: order.index(t) if t in order else len(order)):
+        lines.append(f"| {t} | {compress_ids(rows[t])} |")
+    return "\n".join(lines)
+
+
+def level_name(target):
+    return "HL" if target.get("level") == "HL" else "SL"
+
+
+def rules_text(target, syl):
+    """rules.md with this question's paper structure, valid statement ids and word bans filled in."""
+    import build_bank
+    hl = target.get("level") == "HL"
+    ids_text, ids = valid_ids(target, syl)
+    if hl:
+        rule = ("Anything else is rejected. SL and HL-only statements may both be cited."
+                + (" The question must cite at least one HL-only statement." if target.get("kind") != "challenge"
+                   else ""))
+        banned = ""
+    else:
+        rule = "Anything else (including HL ids) is rejected."
+        words = ", ".join(dict.fromkeys(t.replace("\u2019", "'") for t in build_bank.HL_TERMS))
+        banned = f"- **HL-only (banned in SL questions):** {words}\n"
+    terms = None
+    sy = ROOT / "site" / "data" / "dt" / "syllabus.json"
+    if sy.exists():
+        terms = json.loads(sy.read_text(encoding="utf-8")).get("terms")
+    structure = CHALLENGE_STRUCTURE if target.get("kind") == "challenge" else HL_STRUCTURE if hl else SL_STRUCTURE
+    return Template((PROMPTS / "rules.md").read_text(encoding="utf-8")).safe_substitute(
+        structure=structure, level_name=level_name(target), valid_ids=ids_text, statement_rule=rule,
+        hl_banned=banned, term_table=term_table(ids, syl, terms))
 
 
 def case_study_block(cs, bank):
@@ -121,8 +227,20 @@ def case_study_block(cs, bank):
     if same:
         lines += ["", "QUESTIONS ALREADY IN THE BANK ON THIS CASE STUDY (take a different angle; do not repeat them)"]
         for q in same:
-            lines += [f"- {q.get('title')}: " + " | ".join(p.get("question", "") for p in q.get("parts", []))]
+            lines += [f"- {q.get('title')}: " + " | ".join(p.get("question", "") for p in coverage.parts_of(q))]
     return "\n".join(lines)
+
+
+def challenge_case_study_block(cs, bank):
+    if not cs:
+        return ("Invent a realistic design scenario (a community, organisation or group of users with a clear "
+                "need, like the specimen's village water supply) and two plausible existing products. Start "
+                "source_note with 'Fictional context written for this practice paper.'")
+    return ("Use this product from an old-syllabus IB past paper as ONE of the two existing products in the product "
+            "analysis, and build the design scenario around the same need or users (an organisation, community "
+            "or group with a design problem). Keep its real facts; invent the second product and the scenario "
+            "details plausibly, rewriting in the specimen style and removing any banned words.\n\n"
+            + case_study_block(cs, bank).split("\n", 1)[1])
 
 
 def photo_block(photo, bank):
@@ -137,7 +255,7 @@ def photo_block(photo, bank):
     same = [q for q in bank if (q.get("source") or {}).get("photo") == photo["sha256"][:16]]
     if same:
         lines += ["", "QUESTIONS ALREADY WRITTEN ON THIS PHOTOGRAPH (take a different angle; do not repeat them)"]
-        lines += [f"- {q.get('title')}: " + " | ".join(p.get("question", "") for p in q.get("parts", []))
+        lines += [f"- {q.get('title')}: " + " | ".join(p.get("question", "") for p in coverage.parts_of(q))
                   for q in same]
     return "\n".join(lines)
 
@@ -158,7 +276,8 @@ def writer_prompt(target, cs, bank, cov, syl, exemplars, photo=None):
               "page in past_paper_images): " + "; ".join(f"{f['caption']} (page {f['page']})" for f in figs)
               ) if figs else ""
     avoid = ("DO NOT REUSE these ids: " + ", ".join(sorted(cov["ids"])))
-    lo, hi = extra_checks.WORDS.get(target["marks"], (120, 350))
+    challenge = target.get("kind") == "challenge"
+    lo, hi = extra_checks.CHALLENGE_WORDS if challenge else extra_checks.WORDS.get(target["marks"], (120, 350))
     feedback = ""
     if cov["feedback"]:
         feedback = ("REVIEWERS REJECTED THESE EARLIER DRAFTS; AVOID THE SAME PROBLEMS\n" +
@@ -170,11 +289,21 @@ def writer_prompt(target, cs, bank, cov, syl, exemplars, photo=None):
         images = ""
     else:
         figures = "You cannot include photographs or drawings."
+    if challenge:
+        block = photo_block(photo, bank) if photo else challenge_case_study_block(cs, bank)
+        return Template((PROMPTS / "writer_challenge.md").read_text(encoding="utf-8")).substitute(
+            difficulty=target["difficulty"], statements=statements_block(target["statements"], syl),
+            case_study_block=block, figures_block=figures, images_line=images, rules=rules_text(target, syl),
+            quality=(PROMPTS / "quality.md").read_text(encoding="utf-8"), avoid_block=avoid,
+            feedback_block=feedback, min_words=lo, max_words=hi, aim_words=(lo + hi) // 2)
+    paper_line = ("Higher Level Paper 2, questions 1-7 (the 6- and 10-mark questions). This question must use "
+                  "Higher Level content." if target.get("level") == "HL" else
+                  "Standard Level Paper 2 only. Never use Higher Level content.")
     return Template((PROMPTS / "writer.md").read_text(encoding="utf-8")).substitute(
-        marks=target["marks"], difficulty=target["difficulty"],
-        statements=statements_block(target["statements"], syl),
+        marks=target["marks"], difficulty=target["difficulty"], paper_line=paper_line,
+        level_name=level_name(target), statements=statements_block(target["statements"], syl),
         case_study_block=photo_block(photo, bank) if photo else case_study_block(cs, bank),
-        terms_block=terms_block(target), figures_block=figures, images_line=images, rules=(PROMPTS / "rules.md").read_text(encoding="utf-8"),
+        terms_block=terms_block(target), figures_block=figures, images_line=images, rules=rules_text(target, syl),
         quality=(PROMPTS / "quality.md").read_text(encoding="utf-8"), avoid_block=avoid,
         feedback_block=feedback, exemplars=exemplars or "(none available)",
         min_words=lo, max_words=hi, aim_words=min(lo + 40, hi))
@@ -189,10 +318,30 @@ def reviewer_prompt(q, target, syl, photo=False):
         extra.append("The attached photograph is Figure 1 (photo.jpg in the YAML). Check that the stimulus "
                      "describes the product in it accurately and that the parts referring to Figure 1 can be "
                      "answered from it.")
+    if target.get("kind") == "challenge":
+        paper_name = "Higher Level Paper 2, the 30-mark design challenge (questions 8-10)"
+        structure = ("Three questions worth 6, 6 and 18 marks: product analysis (Analyse, strengths and weaknesses "
+                     "of two existing products), a problem statement (Construct), then design specifications "
+                     "(Construct) [5], a labelled annotated design drawing (Design) [5] and an evaluation "
+                     "(Evaluate) [8]. The scenario gives enough about users, constraints and resources to design "
+                     "from in an exam, and the markscheme credits a range of student designs.")
+        level_check = "No old-syllabus terms, no \"Discuss\" or \"Determine\"."
+    elif target.get("level") == "HL":
+        paper_name = "Higher Level Paper 2 (questions 1-7: 6- and 10-mark questions)"
+        structure = ("Marks add up; each part at most [4]; mark pattern is 1+2+3, 1+1+2+2 (6-mark) or 2+2+2+4, "
+                     "1+2+3+4 (10-mark).")
+        level_check = ("At least one part genuinely assesses HL-only content (an HL-only statement, applied to the "
+                       "case study); no old-syllabus terms, no \"Discuss\" or \"Determine\".")
+    else:
+        paper_name = "Standard Level Paper 2"
+        structure = ("Marks add up; each part at most [4]; mark pattern is 1+2+3, 1+1+2+2 (6-mark) or 2+2+2+4, "
+                     "1+2+3+4 (10-mark).")
+        level_check = "No HL content, no old-syllabus terms, no \"Discuss\" or \"Determine\"."
     return Template((PROMPTS / "reviewer.md").read_text(encoding="utf-8")).substitute(
+        paper_name=paper_name, structure_check=structure, level_check=level_check, level_name=level_name(target),
         marks=target["marks"], difficulty=target["difficulty"], statement_ids=", ".join(target["statements"]),
         statements=statements_block(target["statements"], syl), extra_targets="\n".join(extra),
-        rules=(PROMPTS / "rules.md").read_text(encoding="utf-8"),
+        rules=rules_text(target, syl),
         quality=(PROMPTS / "quality.md").read_text(encoding="utf-8"), draft=convert.to_yaml(q))
 
 
@@ -207,7 +356,11 @@ def fix_prompt(base, q, problems, fixes=None):
 
 # ------------------------------------------------------------------ one question
 def write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments, log, photo=None):
-    """photo: {"path", "upload" (sent to Gemini), "sha256", "note", "credit"} for a question based on a photo."""
+    """photo: {"path", "upload" (sent to Gemini), "sha256", "note", "credit"} for a question based on a photo.
+    attachments: the specimen PDFs for the first writer call (a list), or a function level -> that list."""
+    if callable(attachments):
+        attachments = attachments(target.get("level", "SL"))
+    schema = ChallengeDraft if target.get("kind") == "challenge" else Draft
     base = writer_prompt(target, cs, bank, cov, syl, exemplars, photo)
     qid_holder = {}
     files = {convert.PHOTO_FILE: photo["path"]} if photo else None
@@ -231,7 +384,7 @@ def write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments,
         if not room(2):
             log["steps"].append({"step": "budget", "note": "no calls left to write and review a draft"})
             return None
-        draft = gem.ask((attachments + seen if first else []) + [prompt], Draft)
+        draft = gem.ask((attachments + seen if first else []) + [prompt], schema)
         q = as_question(draft)
         for attempt in range(cfg["repair_attempts"] + 1):
             errors = validate(q, syl, cts, cov, cfg, files, target)
@@ -243,7 +396,7 @@ def write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments,
             if not room(2):           # a repair plus the review it would need
                 log["steps"].append({"step": "budget", "note": "stopped repairing: no calls left for a review"})
                 break
-            q = as_question(gem.ask([fix_prompt(base, q, errors)], Draft))
+            q = as_question(gem.ask([fix_prompt(base, q, errors)], schema))
         log["last_draft"] = convert.to_yaml(q)
         return None
 
@@ -272,6 +425,8 @@ def options_from_request(args, work):
     from request_crypto import open_photo, open_request
     req = open_request(args.request, "generate")
     args.count = int(req.get("count") or 1)
+    args.level = req.get("level") if req.get("level") in ("SL", "HL") else None
+    args.kind = req.get("question_type") if req.get("question_type") in ("short", "challenge") else None
     args.marks = req.get("marks") or None
     args.difficulty = req.get("difficulty") or None
     args.statements = req.get("statements") or None
@@ -305,6 +460,9 @@ def load_photo(path, work):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--count", type=int, default=1)
+    ap.add_argument("--level", type=str.upper, choices=["SL", "HL"], help="SL or HL (default: whatever the bank needs)")
+    ap.add_argument("--kind", type=str.lower, choices=["short", "challenge"],
+                    help="short: a 6/10-mark question; challenge: the 30-mark HL design challenge")
     ap.add_argument("--marks", type=int, choices=[6, 10])
     ap.add_argument("--difficulty", type=int, choices=[1, 2, 3])
     ap.add_argument("--statements", help="comma-separated statement ids")
@@ -321,7 +479,8 @@ def main():
     ap.add_argument("--seed", type=int)
     args = ap.parse_args()
     # Empty strings come from blank workflow inputs.
-    for k in ("statements", "case_study", "request", "command_terms", "photo", "product_note", "photo_credit"):
+    for k in ("statements", "case_study", "request", "command_terms", "photo", "product_note", "photo_credit",
+              "level", "kind"):
         if getattr(args, k) is not None and not str(getattr(args, k)).strip():
             setattr(args, k, None)
 
@@ -374,21 +533,28 @@ def main():
                  max_calls=cfg["max_calls_per_question"] * count + 2, backup_model=cfg.get("backup_model"),
                  busy_fallback=cfg.get("busy_fallback_model"), backup_busy_fallback=cfg.get("backup_busy_fallback_model"))
 
-    attachments = []
-    if drive:
-        for i, fid in enumerate(cfg["drive"].get("specimen_sl_paper2") or []):
-            try:
-                attachments.append(gem.upload(drive.download(fid, work / f"specimen_{i}.pdf")))
-            except QuotaError as e:   # no point writing questions without credit
-                say(f"::error::{e}.")
-                summary(f"- **Stopped: {e}.**")
-                return 1
-            except Exception as e:  # noqa: BLE001 - the prompt still works without the specimen
-                say(f"::warning::Specimen part {i + 1} could not be attached ({type(e).__name__}); "
-                    "share it with the robot account.")
-    if attachments:
-        attachments = ["The attached PDFs are the IB specimen SL Paper 2 and its markscheme: copy their style."] \
-            + attachments
+    specimens = {}
+
+    def attachments(level):
+        """The specimen PDFs for this level, uploaded to Gemini the first time they are needed."""
+        if level in specimens:
+            return specimens[level]
+        key, intro = (("specimen_hl_paper2", "The attached PDF holds the IB specimen HL Papers 1 and 2 and their "
+                       "markschemes: copy the style of HL Paper 2.") if level == "HL" else
+                      ("specimen_sl_paper2", "The attached PDFs are the IB specimen SL Paper 2 and its markscheme: "
+                       "copy their style."))
+        files = []
+        if drive:
+            for i, fid in enumerate(cfg["drive"].get(key) or []):
+                try:
+                    files.append(gem.upload(drive.download(fid, work / f"{key}_{i}.pdf")))
+                except QuotaError:   # no point writing questions without credit
+                    raise
+                except Exception as e:  # noqa: BLE001 - the prompt still works without the specimen
+                    say(f"::warning::Specimen part {i + 1} ({level}) could not be attached ({type(e).__name__}); "
+                        "share it with the robot account.")
+        specimens[level] = [intro] + files if files else []
+        return specimens[level]
     if photo:
         try:
             photo["upload"] = gem.upload(photo["path"], "image/jpeg")
@@ -422,14 +588,15 @@ def main():
             break
         try:
             target = coverage.choose_target(cov, syl, cfg, rng, args.marks, args.difficulty, args.statements,
-                                            args.command_terms, terms_ok)
+                                            args.command_terms, terms_ok, level=args.level, kind=args.kind)
             cs = None if photo else coverage.choose_case_study(
                 catalogue, target, cov, cfg["max_questions_per_case_study"], rng, args.case_study)
         except ValueError as e:
             say(f"::error::{e}")
             summary(f"- Could not start: {e}")
             break
-        label = f"{target['marks']}-mark, difficulty {target['difficulty']}, {', '.join(target['statements'])}"
+        what = "HL design challenge" if target["kind"] == "challenge" else f"{target['level']} {target['marks']}-mark"
+        label = f"{what}, difficulty {target['difficulty']}, {', '.join(target['statements'])}"
         if target.get("command_terms"):
             label += f"; terms {', '.join(target['command_terms'])}"
         based_on = ("product photo" if photo else

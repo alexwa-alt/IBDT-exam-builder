@@ -18,6 +18,12 @@ on:
       count:
         description: 'How many questions (1-5)'
         default: '1'
+      level:
+        description: 'SL or HL (blank = whatever the bank needs most)'
+        required: false
+      kind:
+        description: 'short (6/10-mark) or challenge (the 30-mark HL design challenge); blank = the bank decides'
+        required: false
       marks:
         description: '6 or 10 (blank = whatever the bank needs most)'
         required: false
@@ -68,6 +74,8 @@ jobs:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           REQUEST: ${{ inputs.request }}
           COUNT: ${{ inputs.count || '1' }}
+          LEVEL: ${{ inputs.level }}
+          KIND: ${{ inputs.kind }}
           MARKS: ${{ inputs.marks }}
           DIFFICULTY: ${{ inputs.difficulty }}
           STATEMENTS: ${{ inputs.statements }}
@@ -76,6 +84,8 @@ jobs:
           PHOTO: ${{ inputs.photo }}           # read by generate.py itself (too long for a command-line argument)
         run: |
           args=(--count "$COUNT")
+          [ -n "$LEVEL" ] && args+=(--level "$LEVEL")
+          [ -n "$KIND" ] && args+=(--kind "$KIND")
           [ -n "$MARKS" ] && args+=(--marks "$MARKS")
           [ -n "$DIFFICULTY" ] && args+=(--difficulty "$DIFFICULTY")
           [ -n "$STATEMENTS" ] && args+=(--statements "$STATEMENTS")

@@ -29,9 +29,11 @@ max_questions_per_case_study: 2
 
 # Mix the generator aims for across the whole bank (it writes whatever is furthest below target).
 target_share:
-  marks: {6: 0.6, 10: 0.4}            # papers are 5 x 6-mark + 2 x 10-mark; the bank needs extra 10-mark
+  level: {SL: 0.6, HL: 0.4}           # SL questions, and HL questions (which may use HL-only content)
+  challenge: 0.15                     # share of HL questions that are 30-mark design challenges (HL questions 8-10)
+  marks: {6: 0.6, 10: 0.4}            # short questions, at each level: papers have 5 x 6-mark + 2 x 10-mark
   difficulty: {1: 0.2, 2: 0.45, 3: 0.35}
-  early_year_12: 0.3                  # share of questions using only "Yr 12 1.1" statements
+  early_year_12: 0.3                  # share of SL questions using only "Yr 12 1.1" statements
 
 # Reference files in Drive (read by the robot account at run time; never copied into this repository).
 drive:
@@ -42,6 +44,8 @@ drive:
     - 1YjJFOnQjuxwKwQTRbPj06x3dfJXrn4w2                   # reference/specimen_sl_p2_part10.pdf
     - 1Iwrhoc6dGDXBY_naCha4Z7lG2fi6Z4LZ                   # reference/specimen_sl_p2_part11.pdf
     - 1d0icdz8sS986u5BgNm06TtERov42zsDo                   # reference/specimen_sl_p2_part12_markscheme.pdf
+  specimen_hl_paper2:                                     # specimen HL Papers 1 and 2 with markschemes
+    - 1yJp99Ij2EFdZ9yoy8XuyZZpc8fmAx5Kg                   # reference/Specimen Papers 2027 - English 1.pdf
   exemplars: [bmw-ix5-hydrogen, daav-airport-wheelchair]  # bank questions shown to Gemini as examples
   reference_folder: reference          # in the bank root: holds case_studies.json
   log_folder: generation-log           # in the bank root: one private log file per run

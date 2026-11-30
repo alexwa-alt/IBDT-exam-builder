@@ -4,6 +4,11 @@ name: Catalogue case studies
 
 on:
   workflow_dispatch:
+    inputs:
+      retopic:
+        description: 'Only re-tag the saved case studies with SL and HL topics (cheap; keeps everything else)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +24,7 @@ jobs:
           python-version: '3.12'
           cache: pip
       - name: Install
-        run: pip install pyyaml google-api-python-client google-auth google-genai==3.6.1 pydantic
+        run: pip install pyyaml openpyxl google-api-python-client google-auth google-genai==3.6.1 pydantic
       - name: Catalogue the case studies
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -27,4 +32,7 @@ jobs:
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}   # optional: save files as you (README)
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
-        run: python scripts/generator/catalogue.py
+          RETOPIC: ${{ inputs.retopic }}
+        run: |
+          if [ "$RETOPIC" = "true" ]; then python scripts/generator/catalogue.py --retopic
+          else python scripts/generator/catalogue.py; fi

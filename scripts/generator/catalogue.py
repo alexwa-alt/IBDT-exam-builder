@@ -22,24 +22,22 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
-from coverage import SL_TOPICS  # noqa: E402
+from coverage import HL_ONLY_TOPICS, SL_TOPICS  # noqa: E402
 from schema import CaseStudy, CaseStudyIndex  # noqa: E402
+from syllabus_import import TOPICS  # noqa: E402
 
-TOPIC_NAMES = ("A1.1 Ergonomics; A2.1 User-centred research methods; A2.2 Prototyping techniques; A3.1 Material "
-               "classification and properties; B1.1 User-centred design; B2.1 The design process; B2.2 Modelling "
-               "and prototyping; B3.1 Material selection; C1.1 Responsibility of the designer; C1.2 Inclusive "
-               "design; C2.1 Design for sustainability; C2.2 Design for a circular economy; C3.1 Product analysis "
-               "and evaluation")
+ALL_TOPICS = SL_TOPICS + HL_ONLY_TOPICS
+TOPIC_NAMES = "; ".join(f"{t} {TOPICS[t]}{' (HL only)' if t in HL_ONLY_TOPICS else ''}" for t in ALL_TOPICS)
 
 
 def topic_ids(items):
-    """SL topic ids from whatever Gemini wrote: 'A1.1', 'A1.1 Ergonomics', 'Ergonomics (A1.1)' or 'Ergonomics'."""
-    names = {name.strip().lower(): tid for tid, name in
-             (part.strip().split(" ", 1) for part in TOPIC_NAMES.split(";"))}
+    """Topic ids (SL or HL) from whatever Gemini wrote: 'A1.1', 'A1.1 Ergonomics', 'Ergonomics (A1.1)' or
+    'Ergonomics'."""
+    names = {TOPICS[t].lower(): t for t in ALL_TOPICS}
     found = []
     for item in items:
         ids = re.findall(r"[ABC]\d\.\d", item) or [names.get(item.strip().lower())]
-        found += [t for t in ids if t in SL_TOPICS and t not in found]
+        found += [t for t in ids if t in ALL_TOPICS and t not in found]
     return found
 
 
@@ -50,7 +48,8 @@ EXTRACT = ("Extract the case study {ref} ({product}), pages {first}–{last} of 
            "- data: every table or number in the stimulus, written out as text (or 'none').\n"
            "- figures: every figure's caption and the PDF page it is on.\n"
            "- original_questions: a one-line summary of each original question part.\n"
-           "- suits_topics: which of these new-syllabus SL topics the case study could support well, as ids only "
+           "- suits_topics: which of these new-syllabus topics (SL, and HL only) the case study could support "
+           "well, as ids only "
            "(e.g. A1.1): {topics}.")
 
 
@@ -59,6 +58,8 @@ def main():
     ap.add_argument("--pdf")
     ap.add_argument("--out")
     ap.add_argument("--fresh", action="store_true", help="redo every case study, not only missing ones")
+    ap.add_argument("--retopic", action="store_true",
+                    help="only redo suits_topics (SL and HL topics) of the saved case studies, from their text")
     args = ap.parse_args()
     cfg = yaml.safe_load((ROOT / "generator.yaml").read_text(encoding="utf-8"))
     from gemini import Gemini
@@ -66,12 +67,9 @@ def main():
                  busy_fallback=cfg.get("busy_fallback_model"), backup_busy_fallback=cfg.get("backup_busy_fallback_model"))
 
     drive = None
-    if args.pdf:
-        pdf = Path(args.pdf)
-    else:
+    if not args.out or not args.retopic:
         from drive import Drive
         drive = Drive()
-        pdf = drive.download(cfg["drive"]["past_papers_pdf"], Path(tempfile.mkdtemp()) / "past_papers.pdf")
 
     def load():
         if args.out:
@@ -86,6 +84,10 @@ def main():
         else:
             drive.write_json(cfg["drive"]["reference_folder"], "case_studies.json", items)
 
+    if args.retopic:
+        return retopic(gem, load(), save, args.out or f"Drive {cfg['drive']['reference_folder']}/case_studies.json")
+    pdf = Path(args.pdf) if args.pdf else drive.download(cfg["drive"]["past_papers_pdf"],
+                                                         Path(tempfile.mkdtemp()) / "past_papers.pdf")
     out = [] if args.fresh else load()
     done = {c["reference"] for c in out}
     if done:
@@ -112,6 +114,26 @@ def main():
               f"topics {', '.join(d['suits_topics']) or 'none'}")
     where = args.out or f"Drive {cfg['drive']['reference_folder']}/case_studies.json"
     print(f"saved {len(out)} case studies to {where} ({gem.calls} Gemini calls)")
+
+
+def retopic(gem, items, save, where, batch=8):
+    """Ask again which topics (now including HL-only ones) each saved case study suits, from its saved text.
+    Everything else in the catalogue (including hand corrections) is kept."""
+    from schema import TopicsReply
+    for i in range(0, len(items), batch):
+        chunk = items[i:i + batch]
+        text = "\n\n".join(f"CASE STUDY {c['reference']} ({c.get('product', '')})\n{c.get('text', '')}\n"
+                            f"Data: {c.get('data') or 'none'}" for c in chunk)
+        reply = gem.ask([f"For each IB Design Technology case study below, list which of these new-syllabus topics "
+                         f"(SL, and HL only) it could support well, as ids only (e.g. A1.1): {TOPIC_NAMES}.\n\n"
+                         + text], TopicsReply)
+        got = {r.reference: topic_ids(r.suits_topics) for r in reply.items}
+        for c in chunk:
+            if got.get(c["reference"]):
+                c["suits_topics"] = got[c["reference"]]
+                print(f"  {c['reference']}: topics {', '.join(c['suits_topics'])}")
+        save(items)
+    print(f"re-tagged {len(items)} case studies in {where} ({gem.calls} Gemini calls)")
 
 
 if __name__ == "__main__":

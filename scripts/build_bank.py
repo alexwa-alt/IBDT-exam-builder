@@ -56,8 +56,13 @@ TICK = ' <font name="DejaVu">\u2713</font>'
 # Command terms and mark values seen in the specimen SL Paper 2, allowed alongside the department's list.
 SPECIMEN_TERMS = {"State": {1, 2}, "Identify": {1, 2}, "List": {2}, "Outline": {2}, "Describe": {2},
                   "Explain": {3, 4}, "Justify": {3}, "Analyse": {3, 4}, "Evaluate": {3, 4}, "Present": {2}}
-SPECIMEN_AO = {"Present": "AO2"}
+SPECIMEN_AO = {"Present": "AO2", "Construct": "AO3"}
+# Short Paper 2 questions (SL, and questions 1-7 of HL Paper 2): 6 or 10 marks, parts at most [4].
 SL_P2 = {"question_marks": {6, 10}, "max_part": 4}
+# The HL Paper 2 design challenge (questions 8-10 of the HL specimen): one scenario, three numbered questions
+# worth 6, 6 and 18 marks, parts up to [8]. Its larger parts use these command terms and marks.
+CHALLENGE = {"marks": 30, "blocks": [6, 6, 18], "max_part": 8}
+CHALLENGE_TERMS = {"Construct": {5, 6}, "Analyse": {6}, "Design": {5}, "Evaluate": {8}}
 HL_TERMS = ["gear", "lever", "pulley", "linkage", "cam follower", "young\u2019s modulus", "young's modulus",
             "safety factor", "factor of safety", "four-pleasure", "attract/converse", "act model", "life-cycle analysis",
             "life cycle analysis", "cradle-to-grave", "injection mould", "blow mould", "rotational mould", "extrusion",
@@ -105,9 +110,45 @@ def indent(style, mm_):
     return ParagraphStyle(style.name + "i", parent=style, leftIndent=mm_ * mm)
 
 
-def question_story(q, qdir):
+class Box(Flowable):
+    """An empty bordered box for a drawing answer (e.g. a Design part)."""
+    def __init__(self, height, width):
+        super().__init__(); self.h, self.w = height, width
+    def wrap(self, aw, ah): return self.w, self.h + 2 * mm
+    def draw(self):
+        c = self.canv; c.setLineWidth(0.8); c.setStrokeColor(colors.HexColor("#333333"))
+        c.rect(10 * mm, 1 * mm, self.w - 10 * mm, self.h)
+
+
+def answer_table(spec):
+    """An empty answer grid: column headings, optional row labels, cells to write in."""
+    cols, rows = spec["columns"], spec.get("rows") or [""] * int(spec.get("count", 2))
+    height = spec.get("height_mm", 28) * mm
+    label_w = 38 * mm if any(rows) else 0
+    avail = Q_W - 10 * mm - label_w
+    data = [([Paragraph("", CELL)] if label_w else []) + [Paragraph(f"<b>{c}</b>", CELL) for c in cols]]
+    for r in rows:
+        data.append(([Paragraph(str(r), CELL)] if label_w else []) + [""] * len(cols))
+    widths = ([label_w] if label_w else []) + [avail / len(cols)] * len(cols)
+    t = Table(data, colWidths=widths, rowHeights=[None] + [height] * len(rows), hAlign="RIGHT", repeatRows=1)
+    t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.6, colors.black), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                           ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
+                           ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+    return t
+
+
+def answer_space(p):
+    sp = p.get("answer_space") or {}
+    if "box_mm" in sp:
+        return Box(sp["box_mm"] * mm, Q_W)
+    if "table" in sp:
+        return answer_table(sp["table"])
+    return Lines(sp.get("lines", p["marks"] * 2), Q_W)
+
+
+def stimulus_story(stimulus, qdir):
     s = []
-    for b in q["stimulus"]:
+    for b in stimulus:
         if "text" in b:
             s.append(Paragraph(b["text"], BODY))
         elif "note" in b:
@@ -126,20 +167,39 @@ def question_story(q, qdir):
             if b.get("credit"):
                 block.append(Paragraph(f"[Source: {b['credit']}]", SRC))
             s.append(KeepTogether(block + [Spacer(1, 4 * mm)]))
-    for p in q["parts"]:
-        t = Table([[Paragraph(f"({p['label']})", BODY), Paragraph(p["question"], BODY),
-                    Paragraph(f"[{p['marks']}]", RIGHT)]], colWidths=[10 * mm, Q_W - 26 * mm, 16 * mm])
-        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                               ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
-        s.append(KeepTogether([Spacer(1, 3 * mm), t, Lines(p["marks"] * 2, Q_W), Spacer(1, 2 * mm)]))
     return s
 
 
-def markscheme_story(q):
+HEAD = ParagraphStyle("head", parent=BODY, fontName="Arial-Bold", fontSize=11.5, spaceAfter=8)
+
+
+def block_story(block, qdir):
+    s = [Paragraph(block["heading"], HEAD)] if block["heading"] else []
+    s += stimulus_story(block["stimulus"], qdir)
+    for p in block["parts"]:
+        label = f"({p['label']})" if p.get("label") else ""
+        t = Table([[Paragraph(label, BODY), Paragraph(p["question"], BODY),
+                    Paragraph(f"[{p['marks']}]", RIGHT)]], colWidths=[10 * mm, Q_W - 26 * mm, 16 * mm])
+        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                               ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+        space = answer_space(p)
+        if isinstance(space, Table):        # a tall grid may split across pages; keep only its start with the part
+            s += [KeepTogether([Spacer(1, 3 * mm), t]), Spacer(1, 2 * mm), space, Spacer(1, 3 * mm)]
+        else:
+            s.append(KeepTogether([Spacer(1, 3 * mm), t, space, Spacer(1, 2 * mm)]))
+    return s
+
+
+def question_stories(q, qdir):
+    """One story per numbered question (one for a short question, three for a design challenge)."""
+    return [block_story(b, qdir) for b in blocks(q)]
+
+
+def block_markscheme(block):
     hdr = [Paragraph(f"<b>{h}</b>", CELL) for h in ("Part", "Answers", "Notes", "Total")]
     rows = [hdr]
-    for p in q["parts"]:
-        rows.append([Paragraph(f"({p['label']})", CELL),
+    for p in block["parts"]:
+        rows.append([Paragraph(f"({p['label']})" if p.get("label") else "", CELL),
                      [Paragraph(a + TICK, CELL, bulletText="\u2022") for a in p["answers"]],
                      Paragraph(p["notes"], CELL),
                      Paragraph(str(p["marks"]), ParagraphStyle("c", parent=CELL, alignment=TA_CENTER))])
@@ -147,7 +207,22 @@ def markscheme_story(q):
     t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.6, colors.black), ("VALIGN", (0, 0), (-1, -1), "TOP"),
                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
                            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
-    return [t, Spacer(1, 2 * mm), Paragraph(f"<b>Total: [{q['marks']}]</b>", RIGHT)]
+    marks = sum(p["marks"] for p in block["parts"])
+    return [t, Spacer(1, 2 * mm), Paragraph(f"<b>Total: [{marks}]</b>", RIGHT)]
+
+
+def markscheme_stories(q):
+    return [block_markscheme(b) for b in blocks(q)]
+
+
+def render_all(stories, width):
+    """Render each story; returns [(image, starts_new_question)] with True on the first page of every story
+    after the first (the site draws the next question number there)."""
+    out = []
+    for i, story in enumerate(stories):
+        for k, im in enumerate(render(story, width)):
+            out.append((im, i > 0 and k == 0))
+    return out
 
 
 def render(story, width):
@@ -174,48 +249,136 @@ def plain(t):
     return re.sub(r"<[^>]+>", "", str(t))
 
 
+def is_challenge(q):
+    return q.get("type") == "design-challenge"
+
+
+def blocks(q):
+    """The numbered questions inside a bank item: [{heading, stimulus, parts}].
+
+    A short question is one block. A design challenge is three blocks printed as consecutive question numbers;
+    its shared stimulus is printed at the start of the first."""
+    if is_challenge(q):
+        return [{"heading": b.get("heading") or "",
+                 "stimulus": ((q.get("stimulus") or []) if i == 0 else []) + (b.get("stimulus") or []),
+                 "parts": b.get("parts") or []}
+                for i, b in enumerate(q.get("questions") or [])]
+    return [{"heading": "", "stimulus": q.get("stimulus") or [], "parts": q.get("parts") or []}]
+
+
+def parts_of(q):
+    return [p for b in blocks(q) for p in b["parts"]]
+
+
+def stimulus_of(q):
+    return [x for b in blocks(q) for x in b["stimulus"]]
+
+
+def part_name(p, bi=None):
+    """'part (b)', or 'question 2 of the challenge' for an unlabelled single part."""
+    if p.get("label"):
+        return f"part ({p['label']})" + (f" of question {bi + 1}" if bi is not None else "")
+    return f"question {bi + 1}" if bi is not None else "the part"
+
+
+def check_answer_space(sp, name):
+    """answer_space: {lines: n} | {box_mm: h} | {table: {columns: [...], rows: [...], height_mm: h}}."""
+    if not isinstance(sp, dict) or len(sp) != 1 or next(iter(sp)) not in ("lines", "box_mm", "table"):
+        return [f"{name}: answer_space must be one of lines, box_mm or table"]
+    k, v = next(iter(sp.items()))
+    if k == "lines" and not (isinstance(v, int) and 1 <= v <= 40):
+        return [f"{name}: answer_space lines must be a whole number from 1 to 40"]
+    if k == "box_mm" and not (isinstance(v, (int, float)) and 20 <= v <= 220):
+        return [f"{name}: answer_space box_mm must be between 20 and 220"]
+    if k == "table":
+        if not isinstance(v, dict) or not v.get("columns") or not isinstance(v["columns"], list):
+            return [f"{name}: an answer_space table needs a list of columns"]
+        if "rows" in v and not isinstance(v["rows"], list):
+            return [f"{name}: answer_space table rows must be a list"]
+    return []
+
+
 def check(q, qdir, syl, cts):
     errors, warnings = [], []
-    for f in ("id", "title", "level", "paper", "marks", "difficulty", "status", "stimulus", "parts"):
+    challenge = is_challenge(q)
+    for f in ("id", "title", "level", "paper", "marks", "difficulty", "status", "stimulus",
+              "questions" if challenge else "parts"):
         if f not in q:
             errors.append(f"missing field {f!r}")
     if errors:
         return errors, warnings
     if q["id"] != qdir.name:
         errors.append(f"id {q['id']!r} does not match folder name {qdir.name!r}")
-    total = sum(p["marks"] for p in q["parts"])
+    if q["level"] not in ("SL", "HL"):
+        errors.append(f"level must be SL or HL, not {q['level']!r}")
+    if q.get("type", "short") not in ("short", "design-challenge"):
+        errors.append(f"type must be short or design-challenge, not {q.get('type')!r}")
+    bl = blocks(q)
+    parts = parts_of(q)
+    total = sum(p["marks"] for p in parts)
     if total != q["marks"]:
         errors.append(f"parts add up to {total}, not {q['marks']}")
-    if q["level"] == "SL" and q["paper"] == 2:
+    if challenge:
+        if q["level"] != "HL" or q["paper"] != 2:
+            errors.append("a design challenge is an HL Paper 2 question (level: HL, paper: 2)")
+        if q["marks"] != CHALLENGE["marks"]:
+            errors.append(f"a design challenge is worth {CHALLENGE['marks']} marks, not {q['marks']}")
+        got = [sum(p["marks"] for p in b["parts"]) for b in bl]
+        if got != CHALLENGE["blocks"]:
+            errors.append(f"a design challenge has {len(CHALLENGE['blocks'])} questions worth "
+                          f"{', '.join(map(str, CHALLENGE['blocks']))} marks, not {', '.join(map(str, got)) or 'none'}")
+        for bi, b in enumerate(bl):
+            if not b["parts"]:
+                errors.append(f"question {bi + 1} of the challenge has no parts")
+            labels = [p.get("label") or "" for p in b["parts"]]
+            if len(labels) > 1 and labels != [chr(ord("a") + i) for i in range(len(labels))]:
+                errors.append(f"question {bi + 1}: part labels {labels} should be a, b, c… in order")
+            for p in b["parts"]:
+                if p["marks"] > CHALLENGE["max_part"]:
+                    errors.append(f"{part_name(p, bi)} is worth {p['marks']}; challenge parts are at most "
+                                  f"[{CHALLENGE['max_part']}]")
+    elif q["paper"] == 2:
         if q["marks"] not in SL_P2["question_marks"]:
-            errors.append(f"SL Paper 2 questions are worth 6 or 10 marks, not {q['marks']}")
-        for p in q["parts"]:
+            errors.append(f"Paper 2 questions are worth 6 or 10 marks, not {q['marks']}")
+        for p in parts:
             if p["marks"] > SL_P2["max_part"]:
-                errors.append(f"part ({p['label']}) is worth {p['marks']}; SL Paper 2 parts are at most [4]")
-    for p in q["parts"]:
-        ct, m = p.get("command_term"), p.get("marks")
-        allowed = set(cts.get(ct, {}).get("marks", [])) | SPECIMEN_TERMS.get(ct, set())
-        if ct not in cts and ct not in SPECIMEN_TERMS:
-            errors.append(f"part ({p['label']}): command term {ct!r} is not in the department list or the specimen")
-        elif m not in allowed:
-            warnings.append(f"part ({p['label']}): {ct} [{m}] is outside the usual marks {sorted(allowed)}")
-        words = plain(p["question"]).split()
-        first = words[0] if words else ""
-        if first == "Using":
-            first = plain(p["question"]).split(",", 1)[-1].split()[0].capitalize()
-        if first != ct:
-            errors.append(f"part ({p['label']}): wording starts with {first!r} but the command term is {ct!r}")
-        for sid in p.get("syllabus", []):
-            st = syl.get(sid)
-            if not st:
-                errors.append(f"part ({p['label']}): syllabus statement {sid} does not exist")
-            elif q["level"] == "SL" and st["level"] == "HL":
-                errors.append(f"part ({p['label']}): {sid} is HL only")
-        if not p.get("syllabus"):
-            errors.append(f"part ({p['label']}): no syllabus statements")
-        if not p.get("answers"):
-            errors.append(f"part ({p['label']}): no markscheme answers")
-    for b in q["stimulus"]:
+                errors.append(f"part ({p['label']}) is worth {p['marks']}; Paper 2 parts are at most [4]")
+    for bi, b in enumerate(bl):
+        where = bi if challenge else None
+        for p in b["parts"]:
+            name = part_name(p, where)
+            ct, m = p.get("command_term"), p.get("marks")
+            extra = CHALLENGE_TERMS.get(ct, set()) if challenge else set()
+            allowed = set(cts.get(ct, {}).get("marks", [])) | SPECIMEN_TERMS.get(ct, set()) | extra
+            if ct not in cts and ct not in SPECIMEN_TERMS and not extra:
+                errors.append(f"{name}: command term {ct!r} is not in the department list or the specimen")
+            elif m not in allowed:
+                if m > SL_P2["max_part"] and not challenge:
+                    pass        # already reported above
+                elif m > SL_P2["max_part"] and m not in extra:
+                    errors.append(f"{name}: {ct} [{m}] is not a mark the HL specimen uses for that term "
+                                  f"(allowed: {sorted(extra) or 'none'})")
+                else:
+                    warnings.append(f"{name}: {ct} [{m}] is outside the usual marks {sorted(allowed)}")
+            words = plain(p["question"]).split()
+            first = words[0] if words else ""
+            if first == "Using":
+                first = plain(p["question"]).split(",", 1)[-1].split()[0].capitalize()
+            if first != ct:
+                errors.append(f"{name}: wording starts with {first!r} but the command term is {ct!r}")
+            for sid in p.get("syllabus", []):
+                st = syl.get(sid)
+                if not st:
+                    errors.append(f"{name}: syllabus statement {sid} does not exist")
+                elif q["level"] == "SL" and st["level"] == "HL":
+                    errors.append(f"{name}: {sid} is HL only")
+            if not p.get("syllabus"):
+                errors.append(f"{name}: no syllabus statements")
+            if not p.get("answers"):
+                errors.append(f"{name}: no markscheme answers")
+            if "answer_space" in p:
+                errors += check_answer_space(p["answer_space"], name)
+    for b in stimulus_of(q):
         if "figure" in b and not (qdir / b["figure"]).exists():
             errors.append(f"figure file {b['figure']} is missing")
     text = plain(json.dumps(q, ensure_ascii=False)).lower()
@@ -223,10 +386,17 @@ def check(q, qdir, syl, cts):
         found = [t for t in HL_TERMS if re.search(r"\b" + re.escape(t), text)]
         if found:
             errors.append(f"HL-only terms in an SL question: {', '.join(found)}")
+    elif not challenge and not hl_content(q, syl):
+        warnings.append("an HL question that cites no HL-only statement (it could be tagged SL)")
     found = [t for t in OLD_TERMS if re.search(r"\b" + re.escape(t), text)]
     if found:
         errors.append(f"old-syllabus terms: {', '.join(found)}")
     return errors, warnings
+
+
+def hl_content(q, syl):
+    """True if any part cites an HL-only statement."""
+    return any(syl.get(s, {}).get("level") == "HL" for p in parts_of(q) for s in p.get("syllabus", []))
 
 
 def write_review_pack(pack, path):
@@ -300,16 +470,20 @@ def main():
 
         def save(pages, kind):
             items = []
-            for k, im in enumerate(pages, 1):
+            for k, (im, starts) in enumerate(pages, 1):
                 name = f"{q['id']}_{kind}{k}.png"
                 im.save((out / "images" if on_site else out / "review_only") / name, optimize=True)
                 pack.append((q, kind, im))
-                items.append({"image": f"images/{name}", "w_mm": round(im.width * 25.4 / DPI, 1),
-                              "h_mm": round(im.height * 25.4 / DPI, 1)})
+                item = {"image": f"images/{name}", "w_mm": round(im.width * 25.4 / DPI, 1),
+                        "h_mm": round(im.height * 25.4 / DPI, 1)}
+                if starts:
+                    item["new_number"] = True
+                items.append(item)
             return items
 
         try:   # a drawing error (usually bad <b>/<i> markup or a bare &) leaves out this question only
-            q_pages, ms_pages = render(question_story(q, qdir), Q_W), render(markscheme_story(q), MS_W)
+            q_pages = render_all(question_stories(q, qdir), Q_W)
+            ms_pages = render_all(markscheme_stories(q), MS_W)
         except Exception as e:  # noqa: BLE001 - report any rendering problem against the question
             reason = " ".join(str(e).split())[:300]
             entry = next((r for r in review if r["id"] == qdir.name), None)
@@ -324,28 +498,32 @@ def main():
         if not on_site:
             print(f"rendered {q['id']} for the review pack only")
             continue
-        statements = sorted({s for p in q["parts"] for s in p["syllabus"]})
+        parts = parts_of(q)
+        statements = sorted({s for p in parts for s in p["syllabus"]})
         topics = sorted({syl[s]["topic"] for s in statements})
         ao = {}
-        for p in q["parts"]:
+        for p in parts:
             a = cts.get(p["command_term"], {}).get("ao") or SPECIMEN_AO.get(p["command_term"], "AO2")
             ao[a] = ao.get(a, 0) + p["marks"]
         taught = [syl[s]["term_index"] for s in statements if syl[s]["term_index"] is not None]
         questions.append({"id": q["id"], "title": q["title"], "level": q["level"], "paper": q["paper"],
+                          "kind": "challenge" if is_challenge(q) else "short", "numbers": len(blocks(q)),
                           "pages": pages, "ms": ms, "ms_status": "ok",
                           "source": q.get("source", {}), "figure_rights": q.get("figure_rights", "original")})
         tags[q["id"]] = {
             "status": q["status"], "marks": q["marks"], "difficulty": q["difficulty"],
             "statements": statements, "topics": topics,
             "rows": sorted({syl[s]["row"] for s in statements}),
-            "command_terms": sorted({p["command_term"] for p in q["parts"]}),
+            "command_terms": sorted({p["command_term"] for p in parts}),
+            "level": q["level"], "kind": "challenge" if is_challenge(q) else "short",
+            "hl_content": hl_content(q, syl),
             "ao_marks": ao,
             "taught_by": max(taught) if taught else None,   # index into syllabus.terms
             "generated": (q.get("source") or {}).get("generated_by"),   # e.g. "gemini" for AI-written drafts
             "review": (q.get("review_history") or [None])[-1],         # latest website review decision
             "units": sorted({u for s in statements for u in syl[s]["units"]}),
-            "text": " ".join([q["title"]] + [plain(b.get("text", "")) for b in q["stimulus"]] +
-                             [plain(p["question"]) for p in q["parts"]]),
+            "text": " ".join([q["title"]] + [plain(b.get("text", "")) for b in stimulus_of(q)] +
+                             [plain(p["question"]) for p in parts]),
         }
         print(f"built {q['id']}: {len(pages)} question page(s), {len(ms)} markscheme page(s)")
 
