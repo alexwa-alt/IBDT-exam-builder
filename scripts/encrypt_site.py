@@ -15,8 +15,10 @@ Usage: SITE_PASSWORD=... python scripts/encrypt_site.py [--build build] [--site 
 import argparse
 import base64
 import datetime
+import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import sys
@@ -47,6 +49,25 @@ def seal(aes, data):
     return nonce + aes.encrypt(nonce, data, None)
 
 
+def add_versions(index_html):
+    """Add ?v=<fingerprint of the file> to every local script and stylesheet in the page.
+
+    GitHub Pages lets browsers keep files for about 10 minutes, so just after an update a browser could pair the
+    new page with an old cached app.js (new filter boxes left empty, for example). A changed file gets a new
+    address, so the browser always fetches the matching version."""
+    html = index_html.read_text(encoding="utf-8")
+
+    def versioned(m):
+        attr, name = m.group(1), m.group(2)
+        path = index_html.parent / name
+        if not path.is_file():
+            return m.group(0)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+        return f'{attr}="{name}?v={digest}"'
+    html = re.sub(r'(src|href)="(?!https?:|//|#|data:)([^"?#]+\.(?:js|css))"', versioned, html)
+    index_html.write_text(html, encoding="utf-8")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=str(ROOT / "build"))
@@ -71,6 +92,7 @@ def main():
         shutil.rmtree(out)
     shutil.copytree(site, out, ignore=shutil.ignore_patterns("data", ".*"))
     (out / ".nojekyll").write_text("")          # tells GitHub Pages to serve the files as they are
+    add_versions(out / "index.html")
     enc = out / "data" / "enc"
     enc.mkdir(parents=True)
 

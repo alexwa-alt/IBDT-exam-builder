@@ -917,3 +917,23 @@ def test_retopic_matches_loose_references_or_reply_order():
     assert [c["suits_topics"] for c in items] == [["B4.1"], ["B4.1"]]
     with pytest.raises(SystemExit, match="No case study was re-tagged"):
         catalogue.retopic(gem_with(["Case 1"]), items, lambda x: None, "t")
+
+
+def test_published_page_asks_for_the_current_scripts(tmp_path):
+    """Each local script/stylesheet gets ?v=<fingerprint>, so browsers can't pair a new page with an old app.js."""
+    import encrypt_site
+    (tmp_path / "app.js").write_text("one")
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor" / "lib.js").write_text("lib")
+    page = tmp_path / "index.html"
+    page.write_text('<link rel="stylesheet" href="https://fonts.example/x.css"><script src="app.js"></script>'
+                    '<script src="vendor/lib.js"></script><script src="missing.js"></script>')
+    encrypt_site.add_versions(page)
+    first = page.read_text()
+    assert 'src="app.js?v=' in first and 'src="vendor/lib.js?v=' in first
+    assert 'href="https://fonts.example/x.css"' in first and 'src="missing.js"' in first
+    (tmp_path / "app.js").write_text("two")
+    page.write_text('<script src="app.js"></script>')
+    encrypt_site.add_versions(page)
+    assert page.read_text().split("v=")[1] != first.split("app.js?v=")[1].split('"')[0] + '"></script>'
+    assert page.read_text().split("v=")[1][:10] != first.split("app.js?v=")[1][:10]

@@ -180,8 +180,10 @@ function buildFilters() {
   $('f-text').oninput = e => { F.text = e.target.value.trim(); refresh(); };
 
   const rowNames = Object.values(syllabus.rows);
-  fillChecks('f-level', 'level', Object.entries(LEVEL_NAMES).filter(([k]) => bank.some(q => q.level === k)));
-  fillChecks('f-kind', 'kind', bank.some(q => q.kind === 'challenge') ? Object.entries(KINDS) : []);
+  // Both levels and both types are always listed (with their counts, which may be 0), so it is clear that HL
+  // questions and design challenges exist even before the bank has any.
+  fillChecks('f-level', 'level', Object.entries(LEVEL_NAMES));
+  fillChecks('f-kind', 'kind', Object.entries(KINDS));
   fillChecks('f-rows', 'rows', rowNames.map(r => [r, r]));
   fillChecks('f-marks', 'marks', present(q => [q.marks]).sort((a, b) => a - b).map(m => [m, m + ' marks']));
   fillChecks('f-difficulty', 'difficulty', [1, 2, 3].map(d => [d, `${d} ${DIFFICULTY[d]}`]));
