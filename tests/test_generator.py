@@ -935,5 +935,5 @@ def test_published_page_asks_for_the_current_scripts(tmp_path):
     (tmp_path / "app.js").write_text("two")
     page.write_text('<script src="app.js"></script>')
     encrypt_site.add_versions(page)
-    assert page.read_text().split("v=")[1] != first.split("app.js?v=")[1].split('"')[0] + '"></script>'
-    assert page.read_text().split("v=")[1][:10] != first.split("app.js?v=")[1][:10]
+    old_v, new_v = first.split("app.js?v=")[1][:10], page.read_text().split("app.js?v=")[1][:10]
+    assert old_v != new_v                       # a changed file gets a new address
