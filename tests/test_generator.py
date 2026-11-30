@@ -937,3 +937,91 @@ def test_published_page_asks_for_the_current_scripts(tmp_path):
     encrypt_site.add_versions(page)
     old_v, new_v = first.split("app.js?v=")[1][:10], page.read_text().split("app.js?v=")[1][:10]
     assert old_v != new_v                       # a changed file gets a new address
+
+
+# ---------------------------------------------------------------- key order: free first on nightly runs
+def _order_client(sent, busy_models=(), busy_code=503):
+    import types as pytypes
+    from google.genai import errors
+
+    class Client:
+        def __init__(self, key):
+            self.key = key
+            self.models = pytypes.SimpleNamespace(generate_content=self.generate)
+            self.files = pytypes.SimpleNamespace(upload=lambda **k: None)
+
+        def generate(self, model, contents, config):
+            sent.append((self.key, model))
+            if model in busy_models:
+                cls = errors.ServerError if busy_code >= 500 else errors.ClientError
+                raise cls(busy_code, {"error": {"code": busy_code, "message": "high demand / rate limit",
+                                                "status": "UNAVAILABLE"}})
+            usage = pytypes.SimpleNamespace(total_token_count=10, prompt_token_count=5, candidates_token_count=5,
+                                            thoughts_token_count=0)
+            return pytypes.SimpleNamespace(parsed={"passed": True, "problems": [], "fixes": []},
+                                           usage_metadata=usage)
+    return Client
+
+
+def test_free_first_uses_free_key_and_free_price(monkeypatch):
+    import gemini
+    from schema import Review
+    sent = []
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.setenv("GEMINI_API_KEY2", "backup")
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: _order_client(sent)(key))
+    gem = gemini.Gemini("pro", backup_model="flash", free_first=True)
+    gem.ask(["hello"], Review)
+    assert sent == [("backup", "flash")] and gem.key_name == "GEMINI_API_KEY2"
+    assert gem.cost([{"input": 2, "output": 12}, {"input": 0, "output": 0}]) == 0
+
+
+def test_default_order_still_uses_paid_key_first(monkeypatch):
+    import gemini
+    from schema import Review
+    sent = []
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.setenv("GEMINI_API_KEY2", "backup")
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: _order_client(sent)(key))
+    gem = gemini.Gemini("pro", backup_model="flash")
+    gem.ask(["hello"], Review)
+    assert sent == [("main", "pro")]
+
+
+@pytest.mark.parametrize("code", [503, 429])
+def test_free_first_moves_to_paid_key_when_free_key_busy(monkeypatch, code):
+    import gemini
+    from schema import Review
+    monkeypatch.setattr(gemini.time, "sleep", lambda s: None)
+    sent = []
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.setenv("GEMINI_API_KEY2", "backup")
+    monkeypatch.setattr(gemini.Gemini, "_make_client",
+                        lambda self, key: _order_client(sent, busy_models={"flash"}, busy_code=code)(key))
+    gem = gemini.Gemini("pro", backup_model="flash", backup_busy_fallback="older-flash", free_first=True)
+    assert gem.ask(["hello"], Review)["passed"]
+    assert sent == [("backup", "flash"), ("backup", "flash"), ("main", "pro")]
+    assert gem.key_name == "GEMINI_API_KEY" and gem.model == "pro"
+    assert gem.cost([{"input": 2, "output": 12}, {"input": 0, "output": 0}]) > 0
+
+
+def test_free_first_moves_to_paid_key_when_free_quota_used(monkeypatch):
+    from schema import Review
+    import gemini
+    gem = _fake_gemini(monkeypatch, {"main": "ok", "backup": "credit"})
+    gem = gemini.Gemini("pro", backup_model="flash", free_first=True)
+    assert gem.key_name == "GEMINI_API_KEY2"
+    gem.ask(["hello"], Review)
+    assert gem.key_name == "GEMINI_API_KEY" and gem.model == "pro"
+
+
+def test_free_first_with_only_one_key_just_uses_it(monkeypatch):
+    import gemini
+    from schema import Review
+    sent = []
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.delenv("GEMINI_API_KEY2", raising=False)
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: _order_client(sent)(key))
+    gem = gemini.Gemini("pro", backup_model="flash", free_first=True)
+    gem.ask(["hello"], Review)
+    assert sent == [("main", "pro")]

@@ -472,6 +472,9 @@ def main():
     ap.add_argument("--product-note", help="with --photo: what the teacher knows about the product")
     ap.add_argument("--photo-credit", help="with --photo: printed under the figure, e.g. 'Photo: A. Teacher'")
     ap.add_argument("--request", help="encrypted request from the staff site")
+    ap.add_argument("--free-first", action="store_true",
+                    help="try the free Gemini key (GEMINI_API_KEY2) first and move to the paid key only if it is "
+                         "busy or out of quota (used by the nightly run)")
     ap.add_argument("--source", help="local copy of the bank folder (default: download from Drive)")
     ap.add_argument("--catalogue", help="local case_studies.json (default: reference/ in Drive)")
     ap.add_argument("--dry-run", action="store_true", help="write drafts to --out instead of uploading to Drive")
@@ -532,7 +535,7 @@ def main():
     gem = Gemini(cfg["model"], cfg["temperature"], cfg["max_output_tokens"],
                  max_calls=cfg["max_calls_per_question"] * count + 2, backup_model=cfg.get("backup_model"),
                  busy_fallback=cfg.get("busy_fallback_model"), backup_busy_fallback=cfg.get("backup_busy_fallback_model"),
-                 timeout_s=cfg.get("request_timeout_s", 600))
+                 timeout_s=cfg.get("request_timeout_s", 600), free_first=args.free_first)
 
     specimens = {}
 

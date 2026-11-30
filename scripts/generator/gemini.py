@@ -1,9 +1,12 @@
 """A small wrapper round the Gemini API (google-genai package): structured JSON replies, retries, a call cap.
 
 Keys are read from environment variables (GitHub secrets), never from a file:
-  GEMINI_API_KEY    the main key
-  GEMINI_API_KEY2   optional backup key, used when the main one is out of credit or has hit its daily quota.
-                    It can use a different model (backup_model), e.g. Flash for a free-tier key.
+  GEMINI_API_KEY    the main (paid) key
+  GEMINI_API_KEY2   optional backup (free-tier) key. It can use a different model (backup_model), e.g. Flash.
+
+Normally the main key is tried first and the backup key is used when the main one is out of credit or has hit its
+daily quota. With free_first=True (the nightly run) the order is reversed: the free key is tried first, and the run
+moves to the paid key when the free one is busy (Google 503 / 429 twice in a row) or its quota is used up.
 """
 import json
 import os
@@ -55,23 +58,26 @@ class Upload:
 
 class Gemini:
     def __init__(self, model, temperature=0.7, max_output_tokens=16000, max_calls=50, backup_model=None,
-                 busy_fallback=None, backup_busy_fallback=None, timeout_s=600):
-        self.keys = [(v, os.environ.get(v, "").strip()) for v in KEY_VARS]
-        self.keys = [(v, k) for v, k in self.keys if k]
+                 busy_fallback=None, backup_busy_fallback=None, timeout_s=600, free_first=False):
+        # One entry per key that is set: (secret name, key, model, busy fallback model, slot). slot 0 = main (paid),
+        # 1 = backup (free); it picks the price used in cost(), whichever order the keys are tried in.
+        slots = [(KEY_VARS[0], model, busy_fallback), (KEY_VARS[1], backup_model or model, backup_busy_fallback)]
+        self.keys = [(v, os.environ.get(v, "").strip(), m, fb, i) for i, (v, m, fb) in enumerate(slots)]
+        self.keys = [k for k in self.keys if k[1]]
         if not self.keys:
             raise SystemExit("GEMINI_API_KEY is not set. Add your Gemini API key as a repository secret.")
-        self.model, self.temperature, self.max_output_tokens = model, temperature, max_output_tokens
+        self.free_first = free_first and len(self.keys) > 1
+        if self.free_first:
+            self.keys.reverse()
+        self.temperature, self.max_output_tokens = temperature, max_output_tokens
         # Longest wait for one reply. Without a limit a request Google never answers waits until GitHub stops the
         # job (45 minutes); with one it is sent again (up to 4 tries in all).
         self.timeout_s = timeout_s
-        self.backup_model = backup_model
-        # Model to switch to when Google says the current one is busy (503), for the main and the backup key.
-        self.busy_fallbacks = [busy_fallback, backup_busy_fallback]
         # calls = requests that came back with an answer (these are what Google bills and what the cap counts).
         # attempts = every request sent, including refusals (402 credit, 503 busy) and retries; reported only.
         self.max_calls, self.calls, self.attempts = max_calls, 0, 0
         self.tokens = self.input_tokens = self.output_tokens = 0
-        self.usage = []                        # [input, output] tokens for each key, for the cost estimate
+        self.usage = [[0, 0], [0, 0]]          # [input, output] tokens for the main and backup key (cost)
         self.key_index = -1
         self._next_key()
 
@@ -89,27 +95,33 @@ class Gemini:
         if self.key_index + 1 >= len(self.keys):
             return False
         self.key_index += 1
-        name, key = self.keys[self.key_index]
+        name, key, self.model, self.busy_fallback, self.slot = self.keys[self.key_index]
         self.client = self._make_client(key)
         self._files = {}                       # uploads made with the previous key can't be used
-        self.usage.append([0, 0])
         if self.key_index:
-            if self.backup_model:
-                self.model = self.backup_model
-            print(f"::warning::Switched to the backup Gemini key ({name}), model {self.model}.", flush=True)
+            kind = "paid" if self.slot == 0 else "backup"
+            print(f"::warning::Switched to the {kind} Gemini key ({name}), model {self.model}.", flush=True)
+        elif self.free_first:
+            print(f"Nightly run: trying the free Gemini key ({name}) first, model {self.model}.", flush=True)
         return True
 
     def cost(self, prices):
         """Estimated US dollars: prices is a list of {input, output} per million tokens, one per key."""
         total = 0.0
         for i, (used_in, used_out) in enumerate(self.usage):
+            if not (used_in or used_out):
+                continue
             p = prices[min(i, len(prices) - 1)] or {"input": 0, "output": 0}
             total += (used_in * p["input"] + used_out * p["output"]) / 1e6
         return total
 
     def _busy_fallback(self):
-        """Switch to this key's 'busy' fallback model once. Returns True if switched."""
-        fallback = self.busy_fallbacks[min(self.key_index, len(self.busy_fallbacks) - 1)]
+        """Google says the model is busy. On the free key of a free-first run, move to the paid key; otherwise
+        switch to this key's 'busy' fallback model once. Returns True if something changed."""
+        if self.free_first and self.slot == 1 and self.key_index + 1 < len(self.keys):
+            print(f"::warning::{self.key_name} ({self.model}) is busy; moving to the paid key.", flush=True)
+            return self._next_key()
+        fallback = self.busy_fallback
         if not fallback or fallback == self.model:
             return False
         print(f"::warning::{self.model} is busy (Google 503); switching to {fallback}.", flush=True)
@@ -187,7 +199,8 @@ class Gemini:
                                      f"{', '.join(self.available_models()) or '(could not list them)'}. "
                                      "Change 'model:' in generator.yaml.") from e
                 attempt += 1
-                busy = busy + 1 if code == 503 else 0
+                # 503 = model overloaded. On a free-first run a 429 (free-tier rate limit) also counts as busy.
+                busy = busy + 1 if code == 503 or (code == 429 and self.free_first and self.slot == 1) else 0
                 if busy >= 2 and self._busy_fallback():
                     delay, attempt, busy = 20, 0, 0   # fresh retries on the other model
                     continue
@@ -216,8 +229,8 @@ class Gemini:
                 (getattr(usage, "thoughts_token_count", 0) or 0)
             self.input_tokens += used_in
             self.output_tokens += used_out
-            self.usage[self.key_index][0] += used_in
-            self.usage[self.key_index][1] += used_out
+            self.usage[self.slot][0] += used_in
+            self.usage[self.slot][1] += used_out
             if getattr(r, "parsed", None) is not None:
                 return r.parsed
             try:
