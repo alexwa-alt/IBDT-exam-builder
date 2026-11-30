@@ -2,11 +2,11 @@
 
 A staff-only website for building IB DT practice papers (first assessment 2027). Staff filter a bank of
 questions by syllabus, teaching order, command term, difficulty and level, pick questions (or press one button for a
-specimen-style SL or HL Paper 2), and download an exam-style PDF with a markscheme.
+specimen-style SL or HL Paper 1 or 2), and download an exam-style PDF with a markscheme.
 
 ## SL and HL Paper 2
 
-The switch above **Your paper** chooses the paper:
+The switches above **Your paper** choose the paper: **SL / HL** and **Paper 1 / Paper 2**.
 
 | | SL Paper 2 | HL Paper 2 |
 |---|---|---|
@@ -18,6 +18,22 @@ Both follow the IB specimen papers. An SL paper can't take HL questions or desig
 button is greyed out). Switching from HL to SL takes them off the paper, with an Undo. The number of HL-content
 questions the HL button insists on is `hl_min` in `FORMATS` at the top of `site/app.js`. Cards show an **HL**
 badge, and the **Level** and **Type** filters pick out HL questions and design challenges.
+
+## Paper 1 (multiple choice)
+
+| | SL Paper 1 | HL Paper 1 |
+|---|---|---|
+| Time and marks | 1 hour, 30 one-mark questions | 1 hour 30 minutes, 40 one-mark questions |
+| Specimen layout | questions 1–5 stand alone, then sets 6a–e, 7a–e, 8a–c, 9a–c, 10a–i | questions 1–7 stand alone (1–5 as SL), then sets 8a–e … 13a–i |
+
+Each Paper 1 question is a **stand-alone question** (one item) or a **set** of 2–10 items on one case study. An item
+is a stem with four options A–D, sometimes with statements I, II and III to combine ("I and II only"). The
+one-button paper picks at least five (SL) or seven (HL) stand-alone questions and fills the rest with sets so the
+total is exactly 30 or 40; HL papers may use SL questions and need at least eight items on HL content
+(`singles_min` and `hl_min_marks` in `FORMATS`, `site/app.js`). The PDF and Word files end with a compact
+**answer key** ("1. B, 8a. C …", as in the specimen) when **Include answer key** is ticked. Each item's explanation
+(why the answer is right) shows in the site's markscheme view. The **Paper** and **Type** filters pick out Paper 1
+questions and sets.
 
 Questions are written as source files (one `question.yaml` per question, see [FORMAT.md](FORMAT.md)) in a
 **staff-only Google Drive folder**. This repository holds **code only**. Question content, figures, rendered
@@ -93,9 +109,11 @@ To change the password, edit the `SITE_PASSWORD` secret and run the workflow aga
 
 ## Gemini question generator
 
-Gemini writes one new Paper 2 question every night (and more on demand from the website): an SL question, an HL
-question (which must use HL-only content) or an HL design challenge, whichever the bank is shortest of
-(`target_share` in `generator.yaml`: 60% SL / 40% HL, and 15% of HL questions are design challenges). Each question is
+Gemini writes one new question every night (and more on demand from the website), whichever the bank is shortest
+of (`target_share` in `generator.yaml`): Paper 1 or Paper 2 (aiming at 35% of the bank's marks on Paper 1); SL or HL
+(60% / 40%); on Paper 2 a short question or, for HL, a design challenge (15% of HL questions); on Paper 1 a
+stand-alone multiple-choice question or a set on a case study (80% of Paper 1 marks in sets). HL questions must use
+HL-only content. Each question is
 based on a case study from the old-syllabus past papers, checked by the same rules as the nightly build plus
 stricter ones (`scripts/generator/extra_checks.py`), reviewed by a second Gemini "Head of DT" prompt, and added
 to Drive `questions/` as a **draft** marked **AI-written**. Hand-written questions work exactly as before.
@@ -125,11 +143,16 @@ to open the Drive folder, and the website can only change a question's status, n
   across, roughly 45 KB) before sending it, because GitHub limits how much a website can send when it starts a
   job. That is plenty for Gemini and for a printed figure about 9 cm wide.
 
-Either way you can also choose the **type** (*SL question*, *HL question* or *HL design challenge*), **marks**,
+Either way you can also choose the **type** (Paper 2: *SL question*, *HL question* or *HL design challenge*;
+Paper 1: an *SL* or *HL multiple-choice set*, with the number of questions in it, or an *SL* or *HL stand-alone
+multiple-choice question*), **marks**,
 **difficulty**, up to 3 **command terms** (each must start at least one part) and up to 4 **syllabus statements**
 (HL topics are marked HL). A design challenge always has the same marks and command terms, so those options are
-hidden for it. HL questions are shown the IB HL specimen (Drive `reference/Specimen Papers 2027 - English 1.pdf`) to
-copy its style; SL questions are shown the SL specimen. The number beside each term and statement is how many questions in
+hidden for it, and multiple-choice questions have no command terms. HL questions are shown the IB HL specimen (Drive
+`reference/Specimen Papers 2027 - English 1.pdf`) to copy its style; SL Paper 2 questions are shown the SL specimen;
+Paper 1 questions are shown the full specimen file and told which Paper 1 to copy. Generated multiple-choice
+questions are also checked for the usual giveaways: the correct option much longer than the others, "all of the
+above", or the same letter being the answer too often in a set. The number beside each term and statement is how many questions in
 the bank already use it. Anything left blank is chosen to fill the bank's biggest gaps; when no command terms are
 chosen, Gemini is nudged towards the terms the bank uses least. Questions appear about 10 minutes later.
 
@@ -222,6 +245,4 @@ Then open <http://localhost:8000>. (The login needs `localhost` or `https://`: b
 built-in encryption on secure addresses.)
 
 ## Still to come
-- Paper 1 (multiple choice: SL 30 questions in 1 hour, HL 40 questions in 1 hour 30 minutes): a new question format
-  (stem, options A–D and sets of questions on one case study), a Paper 1 / Paper 2 switch and generator prompts.
 - Unit names: fill in `UNIT_NAMES` at the top of `site/app.js`.

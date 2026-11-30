@@ -108,3 +108,39 @@ design challenge without the 6 + 6 + 18 shape. Problems are listed in `build/dat
 - `review_history`: a list of decisions made with the website's Review buttons (date, who, status, reason).
   `status: rejected` questions are hidden on the site unless the Rejected filter is ticked; their reasons are
   shown to Gemini so it avoids the same problems.
+
+## Paper 1: multiple choice (`type: multiple-choice`)
+
+A Paper 1 question is one stand-alone item or a set of 2–10 items on one case study, each worth one mark:
+
+```yaml
+id: refillable-bottle-set
+title: Refillable water bottle
+level: SL                        # SL or HL
+paper: 1
+type: multiple-choice
+marks: 5                         # = the number of items
+difficulty: 2
+status: draft
+source: {type: original}
+figure_rights: original
+stimulus: [...]                  # the case study (needed for a set; optional for a stand-alone question)
+items:
+- label: a                       # a, b, c… in a set; '' for a stand-alone question
+  stem: Which user-centred research method …?
+  options: [Observation, Questionnaire, Literature review, Focus group]   # exactly 4, printed A–D
+  answer: A
+  syllabus: [A2.1.1]
+  explanation: Why A is right and the others wrong (shown to teachers in the markscheme view)
+- label: c
+  stem: Which of the following are advantages of the refillable bottle for the school?
+  statements: [fewer single-use bottles are thrown away, …]   # optional: printed I, II, III
+  options: [I and II only, I and III only, II and III only, 'I, II and III']
+  answer: A
+  ...
+```
+
+The build refuses a multiple-choice question whose marks aren't its number of items, whose labels aren't a, b, c…
+(or blank for one item), with anything other than 4 different options or an answer other than A–D, a set with no
+stimulus, or (for SL) HL-only statements or words. `tests/fixtures/mcq_set.yaml` and `mcq_single.yaml` are complete
+examples.

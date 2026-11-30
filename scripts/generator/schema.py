@@ -73,6 +73,30 @@ class ChallengeDraft(BaseModel):
         None, description="Only when a product photograph is attached: its caption, starting 'Figure 1: '")
 
 
+class MCQItem(BaseModel):
+    label: str = Field(description="a, b, c… in a set; an empty string for a stand-alone question")
+    stem: str = Field(description="The question, ending with '?' or ':'")
+    statements: list[str] = Field(description="Only for a combination item: the statements printed as I, II, III "
+                                              "(then options such as 'I and II only'); otherwise an empty list")
+    options: list[str] = Field(description="Exactly four options, in order A, B, C, D, without the letters")
+    answer: Literal["A", "B", "C", "D"]
+    syllabus: list[str]
+    explanation: str = Field(description="For teachers: why the answer is right and why each distractor is wrong")
+
+
+class MCQDraft(BaseModel):
+    """Paper 1: one stand-alone multiple-choice question (one item) or a set of items on one case study."""
+    title: str
+    difficulty: int
+    source_note: str
+    stimulus: list[Block] = Field(description="The case study for a set; a short context (or empty) for one question")
+    items: list[MCQItem]
+    past_paper_images: Optional[str] = Field(
+        None, description="Past-paper images that would improve this question, with page numbers, if any")
+    figure_caption: Optional[str] = Field(
+        None, description="Only when a product photograph is attached: its caption, starting 'Figure 1: '")
+
+
 class Review(BaseModel):
     passed: bool = Field(description="True only if the draft could go to students after small wording edits")
     problems: list[str]

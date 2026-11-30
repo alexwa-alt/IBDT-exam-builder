@@ -1,0 +1,21 @@
+id: bicycle-gear-single
+title: Bicycle gears
+level: HL
+paper: 1
+type: multiple-choice
+marks: 1
+difficulty: 2
+status: draft
+source:
+  type: original
+  note: Fictional context written to test the multiple-choice format.
+figure_rights: original
+stimulus:
+- text: A bicycle has a front gear with 48 teeth and a rear gear with 16 teeth, joined by a chain.
+items:
+- label: ''
+  stem: How many times does the rear wheel turn for each complete turn of the pedals?
+  options: ['3', '0.33', '32', '64']
+  answer: A
+  syllabus: [A3.3.1]
+  explanation: The gear ratio is 48 / 16 = 3, so the rear gear (and wheel) turns 3 times per pedal turn.

@@ -23,6 +23,16 @@ const Staff = (() => {
     HL: 'An HL question (one of HL questions 1–7) assesses at least one HL-only statement; one is added if you choose none.',
     'HL-challenge': 'The 30-mark design challenge (HL questions 8–10): product analysis, a problem statement, ' +
       'design specifications, a design drawing and an evaluation. Its marks and command terms are fixed.',
+    'SL-mcq-set': 'A Paper 1 set: a case study followed by one-mark multiple-choice questions (a), (b), (c)… on SL content.',
+    'HL-mcq-set': 'A Paper 1 set on a case study, with at least one question on HL-only content.',
+    'SL-mcq': 'One stand-alone Paper 1 multiple-choice question on SL content (like specimen questions 1–5).',
+    'HL-mcq': 'One stand-alone Paper 1 multiple-choice question on HL-only content (like HL specimen questions 6–7).',
+  };
+  // Type value -> what the request asks for.
+  const TYPES = {
+    SL: { level: 'SL', type: 'short' }, HL: { level: 'HL', type: 'short' }, 'HL-challenge': { level: 'HL', type: 'challenge' },
+    'SL-mcq-set': { level: 'SL', type: 'mcq-set' }, 'HL-mcq-set': { level: 'HL', type: 'mcq-set' },
+    'SL-mcq': { level: 'SL', type: 'mcq' }, 'HL-mcq': { level: 'HL', type: 'mcq' },
   };
   let photo = null;     // {blob, w, h} after shrinking
   let cfg = null;
@@ -223,14 +233,17 @@ const Staff = (() => {
 
   // SL / HL / design challenge: HL topics are offered unless SL is chosen; a challenge has fixed marks and terms.
   function showType() {
-    const t = $('gen-type').value;
-    $('gen-marks-field').hidden = t === 'HL-challenge';
-    $('gen-terms-field').hidden = t === 'HL-challenge';
+    const t = $('gen-type').value, kind = (TYPES[t] || {}).type;
+    const p1 = kind === 'mcq' || kind === 'mcq-set';
+    $('gen-marks-field').hidden = kind === 'challenge' || p1;
+    $('gen-terms-field').hidden = kind === 'challenge' || p1;      // multiple-choice items have no command terms
+    $('gen-set-field').hidden = kind !== 'mcq-set';
     $('gen-type-hint').hidden = !TYPE_HINTS[t];
     $('gen-type-hint').textContent = TYPE_HINTS[t] || '';
     for (const d of $('gen-statements').querySelectorAll('details[data-hl]')) {
-      d.classList.toggle('off', t === 'SL');
-      if (t === 'SL') d.querySelectorAll('input:checked').forEach(i => { i.checked = false; });
+      const slOnly = (TYPES[t] || {}).level === 'SL';
+      d.classList.toggle('off', slOnly);
+      if (slOnly) d.querySelectorAll('input:checked').forEach(i => { i.checked = false; });
     }
     limit($('gen-statements'), MAX_STATEMENTS, $('gen-statements-count'), '(up to 4)');
   }
@@ -306,13 +319,17 @@ const Staff = (() => {
       $('gen-photo').focus();
       return;
     }
-    const type = f.elements['gen-type'].value, challenge = type === 'HL-challenge';
+    const chosen = TYPES[f.elements['gen-type'].value] || {};
+    const p1 = chosen.type === 'mcq' || chosen.type === 'mcq-set', fixed = chosen.type === 'challenge' || p1;
     const payload = {
       kind: 'generate', by: name || 'staff', count: Number(f.elements['gen-count'].value) || 1,
-      level: type ? (type === 'SL' ? 'SL' : 'HL') : null, question_type: challenge ? 'challenge' : (type ? 'short' : null),
-      marks: challenge ? null : (f.elements['gen-marks'].value || null), difficulty: f.elements['gen-difficulty'].value || null,
+      level: chosen.level || null, question_type: chosen.type || null,
+      // marks: 6 or 10 for a Paper 2 question; the number of questions for a multiple-choice set
+      marks: chosen.type === 'mcq-set' ? (f.elements['gen-set-size'].value || null)
+        : fixed ? null : (f.elements['gen-marks'].value || null),
+      difficulty: f.elements['gen-difficulty'].value || null,
       statements: ticked('gen-statement').join(',') || null,
-      command_terms: challenge ? null : (ticked('gen-term').join(',') || null),
+      command_terms: fixed ? null : (ticked('gen-term').join(',') || null),
       case_study: isPhoto ? null : (f.elements['gen-case'].value.trim() || null),
     };
     const btn = $('gen-submit');

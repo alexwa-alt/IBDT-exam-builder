@@ -112,6 +112,7 @@ def to_question(draft, qid, *, target, case_study, model, photo=None):
     """
     d = draft if isinstance(draft, dict) else draft.model_dump()
     challenge = "questions" in d and d.get("questions") is not None
+    mcq = "items" in d and d.get("items") is not None
     stimulus = convert_stimulus(d["stimulus"])
     if photo:
         fig = {"figure": PHOTO_FILE, "caption": photo_caption(d.get("figure_caption")), "width_mm": PHOTO_WIDTH_MM}
@@ -130,6 +131,18 @@ def to_question(draft, qid, *, target, case_study, model, photo=None):
             block["parts"] = [convert_part(p, single=len(parts) == 1) for p in parts]
             questions.append(block)
         marks = sum(p["marks"] for b in questions for p in b["parts"])
+    elif mcq:
+        n = len(d["items"])
+        items = []
+        for k, it in enumerate(d["items"]):
+            item = {"label": "" if n == 1 else chr(ord("a") + k), "stem": clean(it["stem"])}
+            if it.get("statements"):
+                item["statements"] = [clean(x) for x in it["statements"]]
+            item.update({"options": [clean(o) for o in it["options"]],
+                         "answer": str(it["answer"]).strip().upper()[:1],
+                         "syllabus": [x.strip() for x in it["syllabus"]], "explanation": clean(it.get("explanation"))})
+            items.append(item)
+        marks = n
     else:
         parts = [convert_part(p) for p in d["parts"]]
         marks = int(d["marks"])
@@ -153,13 +166,17 @@ def to_question(draft, qid, *, target, case_study, model, photo=None):
         source["target"]["level"] = level
     if target.get("command_terms"):
         source["target"]["command_terms"] = list(target["command_terms"])
-    q = {"id": qid, "title": clean(d["title"]), "level": level, "paper": 2}
+    q = {"id": qid, "title": clean(d["title"]), "level": level, "paper": 1 if mcq else 2}
     if challenge:
         q["type"] = "design-challenge"
+    elif mcq:
+        q["type"] = "multiple-choice"
     q.update({"marks": marks, "difficulty": int(d["difficulty"]), "status": "draft", "source": source,
               "figure_rights": "original", "stimulus": stimulus})
     if challenge:
         q["questions"] = questions
+    elif mcq:
+        q["items"] = items
     else:
         q["parts"] = parts
     return q

@@ -8,6 +8,8 @@ import re
 PATTERNS = {6: [[1, 2, 3], [1, 1, 2, 2]], 10: [[2, 2, 2, 4], [1, 2, 3, 4]]}
 WORDS = {6: (120, 250), 10: (200, 350)}
 CHALLENGE_WORDS = (300, 650)          # the whole design-challenge scenario (all its stimulus text)
+MCQ_WORDS = {"set": (80, 300), "single": (0, 120)}   # Paper 1: a set's case study; a stand-alone question's context
+GIVEAWAY_OPTIONS = ("all of the above", "none of the above", "all of these", "none of these", "both a and b")
 JUDGEMENT = {"Evaluate", "Analyse", "Justify"}
 BANNED_TERMS = {"Discuss", "Determine"}
 DATA_NOTE = "data written for this practice paper"
@@ -18,6 +20,8 @@ def plain(t):
 
 
 def all_parts(q):
+    if q.get("type") == "multiple-choice":
+        return q.get("items") or []
     if q.get("type") == "design-challenge":
         return [p for b in q.get("questions") or [] for p in b.get("parts") or []]
     return q.get("parts", [])
@@ -71,9 +75,44 @@ def check_challenge(q):
     return errors
 
 
+def check_mcq(q):
+    """Extra rules for generated Paper 1 multiple-choice questions (the common item-writing faults)."""
+    errors = []
+    items = q.get("items") or []
+    for it in items:
+        name = f"item ({it['label']})" if it.get("label") else "the item"
+        opts = [plain(o).strip() for o in it.get("options") or []]
+        stem = plain(it.get("stem", "")).strip()
+        if stem and stem[-1] not in "?:":
+            errors.append(f"{name}: end the stem with '?' or ':'")
+        bad = [o for o in opts if o.lower().rstrip(".") in GIVEAWAY_OPTIONS]
+        if bad:
+            errors.append(f"{name}: don't use '{bad[0]}' as an option")
+        letter = str(it.get("answer", "")).strip().upper()
+        if len(opts) == 4 and letter in "ABCD" and len(letter) == 1:
+            right = opts["ABCD".index(letter)]
+            others = [len(o) for k, o in enumerate(opts) if k != "ABCD".index(letter)]
+            if len(right) > 25 and len(right) > 1.5 * sum(others) / len(others):
+                errors.append(f"{name}: the correct option is much longer than the others (a giveaway); make the "
+                              "options similar in length")
+        if it.get("statements") and not all(re.search(r"\bI", o) for o in opts):
+            errors.append(f"{name}: a combination item's options must name the statements, e.g. 'I and II only'")
+        if not plain(it.get("explanation", "")).strip():
+            errors.append(f"{name}: add an explanation (why the answer is right and the others wrong)")
+    if len(items) >= 3:
+        letters = [str(it.get("answer", "")).strip().upper() for it in items]
+        top = max(letters.count(x) for x in set(letters))
+        if top > -(-len(items) // 2):
+            errors.append(f"the answers are {', '.join(letters)}: spread them across A-D (no letter more than "
+                          f"{-(-len(items) // 2)} times)")
+    return errors
+
+
 def check(q, used_refs=None, max_per_case=2, used_ids=()):
     """Returns a list of error strings (empty = passes)."""
     errors = []
+    if q.get("type") == "multiple-choice":
+        return check_mcq_question(q, used_refs, max_per_case, used_ids)
     marks = q.get("marks")
     challenge = q.get("type") == "design-challenge"
     parts = all_parts(q)
@@ -104,7 +143,33 @@ def check(q, used_refs=None, max_per_case=2, used_ids=()):
                 errors.append(f"{name(p)}: Evaluate answers need Strength:, Limitation: and Conclusion: points")
 
     # Tables and figures: numbered 1, 2, … in order, and each one referred to in some part.
-    questions_text = " ".join(plain(p["question"]) for p in parts)
+    errors += numbering_errors(q, " ".join(plain(p["question"]) for p in parts))
+
+    tables = [b for b in all_stimulus(q) if "table" in b]
+    if not tables:
+        errors.append("add at least one data table (generated questions have no pictures)")
+    else:
+        notes = " ".join(plain(b["note"]).lower() for b in all_stimulus(q) if "note" in b)
+        if DATA_NOTE not in notes:
+            errors.append("end the stimulus with the note 'Data written for this practice paper.'")
+    if q.get("difficulty") == 3 and not any(re.search(r"\bTable\s+\d", plain(p["question"])) and p["marks"] >= 2
+                                            for p in parts):
+        errors.append("difficulty 3 needs a part worth [2] or more that uses data from a table")
+
+    if challenge or marks in WORDS:
+        lo, hi = CHALLENGE_WORDS if challenge else WORDS[marks]
+        n = stimulus_words(q)
+        if not lo <= n <= hi:
+            what = "design challenge" if challenge else f"{marks}-mark question"
+            errors.append(f"stimulus text is {n} words; aim for {lo}–{hi} for a {what}")
+
+    errors += common_checks(q, used_refs, max_per_case, used_ids)
+    return errors
+
+
+def numbering_errors(q, questions_text):
+    """Tables and figures numbered 1, 2, … in order, each referred to in a part or item, none made up."""
+    errors = []
     for kind, key in (("Table", "table"), ("Figure", "figure")):
         caps = []
         for b in all_stimulus(q):
@@ -126,25 +191,28 @@ def check(q, used_refs=None, max_per_case=2, used_ids=()):
                 errors.append(f"{kind} {n} is not referred to in any part")
         for n in {int(x) for x in re.findall(rf"\b{kind}\s+(\d+)", questions_text)} - set(nums):
             errors.append(f"a part refers to {kind} {n}, which does not exist")
+    return errors
 
-    tables = [b for b in all_stimulus(q) if "table" in b]
-    if not tables:
-        errors.append("add at least one data table (generated questions have no pictures)")
-    else:
+
+def check_mcq_question(q, used_refs=None, max_per_case=2, used_ids=()):
+    errors = check_mcq(q)
+    items = q.get("items") or []
+    errors += numbering_errors(q, " ".join(plain(it.get("stem", "")) + " " +
+                                           " ".join(plain(o) for o in it.get("options") or []) for it in items))
+    if any("table" in b for b in all_stimulus(q)):
         notes = " ".join(plain(b["note"]).lower() for b in all_stimulus(q) if "note" in b)
         if DATA_NOTE not in notes:
             errors.append("end the stimulus with the note 'Data written for this practice paper.'")
-    if q.get("difficulty") == 3 and not any(re.search(r"\bTable\s+\d", plain(p["question"])) and p["marks"] >= 2
-                                            for p in parts):
-        errors.append("difficulty 3 needs a part worth [2] or more that uses data from a table")
+    lo, hi = MCQ_WORDS["set" if len(items) > 1 else "single"]
+    n = stimulus_words(q)
+    if not lo <= n <= hi:
+        what = "multiple-choice set" if len(items) > 1 else "stand-alone multiple-choice question"
+        errors.append(f"stimulus text is {n} words; aim for {lo}–{hi} for a {what}")
+    return errors + common_checks(q, used_refs, max_per_case, used_ids)
 
-    if challenge or marks in WORDS:
-        lo, hi = CHALLENGE_WORDS if challenge else WORDS[marks]
-        n = stimulus_words(q)
-        if not lo <= n <= hi:
-            what = "design challenge" if challenge else f"{marks}-mark question"
-            errors.append(f"stimulus text is {n} words; aim for {lo}–{hi} for a {what}")
 
+def common_checks(q, used_refs=None, max_per_case=2, used_ids=()):
+    errors = []
     if q.get("id") in used_ids:
         errors.append(f"id {q.get('id')!r} is already in the bank")
     ref = (q.get("source") or {}).get("reference")

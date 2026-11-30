@@ -64,7 +64,7 @@ const DTWord = (() => {
       para(text(level, { size: 30 }), { spacing: { after: 100 } }),
       para(text('Paper ' + opts.paper, { size: 30 }), { spacing: { after: 100 } }),
       para(text('Practice paper', { size: 30 }), { spacing: { after: 280 } }),
-      para(text(DTPaper.duration(marks, opts.level), { size: 24 }), { spacing: { after: 400 } }),
+      para(text(DTPaper.duration(marks, opts.level, opts.paper), { size: 24 }), { spacing: { after: 400 } }),
       para(text('Candidate name', { size: 20 }), { spacing: { after: 60 } }),
       new d.Table({
         width: { size: twip(174), type: d.WidthType.DXA }, columnWidths: [twip(174)],
@@ -74,11 +74,7 @@ const DTWord = (() => {
       }),
       gap(30),
       para(text('Instructions to candidates', { bold: true, size: 22 }), { spacing: { after: 140 } }),
-      ...['Do not open this examination paper until instructed to do so.',
-          'Answer all questions.',
-          'Answers must be written within the answer boxes provided.',
-          'A calculator is permitted for this paper.',
-          `The maximum mark for the examination paper is [${marks} marks].`]
+      ...DTPaper.instructions(opts, marks)
         .map(t => para(text(t, { size: 22 }), { bullet: { level: 0 }, spacing: { after: 100 } })),
       gap(24),
       para(text('Practice paper written for teaching purposes in the format of the specimen papers for first ' +
@@ -104,8 +100,23 @@ const DTWord = (() => {
       }));
     }));
 
-    // ---- Markscheme
-    if (opts.markscheme) {
+    // ---- Paper 1: compact answer key (three columns), as in the specimen markscheme
+    if (opts.markscheme && opts.paper === 1) {
+      children.push(para(text('Answer key', { bold: true, size: 32 }), { pageBreakBefore: true, spacing: { after: 80 } }));
+      children.push(para(text(`Design technology – ${level} – Paper 1 – practice paper (${marks} marks)`,
+                              { size: 18, color: '5A5A5A' }), { spacing: { after: 240 } }));
+      const key = DTPaper.answerKey(qs), rows = Math.ceil(key.length / 3);
+      const cell = (t, bold) => new d.TableCell({ borders: noBorders, width: { size: twip(29), type: d.WidthType.DXA },
+        children: [para(text(t, { size: 24, bold }), { spacing: { after: 80 } })] });
+      children.push(new d.Table({
+        width: { size: twip(174), type: d.WidthType.DXA }, borders: noBorders,
+        columnWidths: Array(6).fill(twip(29)),
+        rows: Array.from({ length: rows }, (_, r) => new d.TableRow({ children: [0, 1, 2].flatMap(c => {
+          const e = key[c * rows + r];
+          return e ? [cell(e[0], false), cell(e[1], true)] : [cell('', false), cell('', false)];
+        }) })),
+      }));
+    } else if (opts.markscheme) {
       children.push(para(text('Markscheme', { bold: true, size: 32 }), { pageBreakBefore: true, spacing: { after: 80 } }));
       children.push(para(text(`Design technology – ${level} – Paper ${opts.paper} – practice paper ` +
                               `(${marks} marks)`, { size: 18, color: '5A5A5A' }), { spacing: { after: 240 } }));

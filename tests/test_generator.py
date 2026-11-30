@@ -768,7 +768,7 @@ def test_challenge_loop_uses_challenge_schema_and_hl_specimen():
     gem = Gem([to_challenge_draft(challenge_yaml()), {"passed": True, "problems": [], "fixes": []}])
     target = {"level": "HL", "kind": "challenge", "marks": 30, "difficulty": 2, "statements": ["B2.1.1"]}
     q, result = generate.write_one(gem, target, None, [], cov(), HL_SYL, HL_CTS, CFG, "",
-                                   lambda level: [f"specimen {level}"], {"steps": []})
+                                   lambda level, paper=2: [f"specimen {level}"], {"steps": []})
     assert result == "passed" and q["type"] == "design-challenge"
     assert seen[0] == ("ChallengeDraft", "specimen HL") and seen[1][0] == "Review"
 
@@ -1025,3 +1025,142 @@ def test_free_first_with_only_one_key_just_uses_it(monkeypatch):
     gem = gemini.Gemini("pro", backup_model="flash", free_first=True)
     gem.ask(["hello"], Review)
     assert sent == [("main", "pro")]
+
+
+# ---------------------------------------------------------------- Paper 1 (multiple choice)
+P1_SYL = dict(HL_SYL)
+for sid in ["A2.1.1", "A3.1.1", "C2.1.1", "B1.1.2"]:
+    P1_SYL[sid] = dict(SYL["A1.1.3"], id=sid, topic=sid.rsplit(".", 1)[0])
+for sid in ["A3.3.1"]:
+    P1_SYL[sid] = dict(SYL["A1.1.3"], id=sid, level="HL", topic=sid.rsplit(".", 1)[0])
+
+
+def mcq_yaml(name="mcq_set"):
+    return yaml.safe_load((ROOT / "tests" / "fixtures" / f"{name}.yaml").read_text())
+
+
+def p1_check(q, tmp_path):
+    d = tmp_path / q["id"]
+    d.mkdir(exist_ok=True)
+    return build_bank.check(q, d, P1_SYL, HL_CTS)
+
+
+def test_mcq_set_and_single_pass_and_render(tmp_path):
+    for name in ("mcq_set", "mcq_single"):
+        q = mcq_yaml(name)
+        assert p1_check(q, tmp_path) == ([], []), name
+        assert extra_checks.check(q) == [], name
+        pages = build_bank.render_all(build_bank.question_stories(q, tmp_path / q["id"]), build_bank.Q_W)
+        ms = build_bank.render_all(build_bank.markscheme_stories(q), build_bank.MS_W)
+        assert pages and ms and not any(starts for _, starts in pages)    # one question number
+    assert build_bank.kind_of(mcq_yaml()) == "mcq-set" and build_bank.kind_of(mcq_yaml("mcq_single")) == "mcq"
+    assert len(build_bank.parts_of(mcq_yaml())) == 5
+
+
+@pytest.mark.parametrize("change,message", [
+    (lambda q: q["items"][0]["options"].pop(), "exactly 4 options"),
+    (lambda q: q["items"][0].update(answer="E"), "answer must be one of A, B, C or D"),
+    (lambda q: q["items"][1].update(label="c"), "item labels"),
+    (lambda q: q.update(marks=4), "marks must equal the number of items"),
+    (lambda q: q["items"][0]["options"].__setitem__(1, "Observation"), "must all be different"),
+    (lambda q: q.update(stimulus=[]), "needs a stimulus"),
+    (lambda q: q["items"][0].update(syllabus=["A3.3.1"]), "HL only"),
+    (lambda q: q["items"][0].update(stem="Which gear ratio is used?"), "HL-only terms"),
+    (lambda q: q.update(paper=2), "Paper 1 question"),
+])
+def test_bad_mcqs_are_caught(tmp_path, change, message):
+    q = mcq_yaml()
+    change(q)
+    errors, _ = p1_check(q, tmp_path)
+    assert any(message in e for e in errors), errors
+
+
+@pytest.mark.parametrize("change,message", [
+    (lambda q: q["items"][0].update(options=["Observation of real users in their own homes over several weeks",
+                                             "Survey", "Review", "Panel"]), "much longer"),
+    (lambda q: q["items"][4].update(options=["The students are the intended users", "All of the above",
+                                             "Students cost less", "Testing is quick"]), "All of the above"),
+    (lambda q: [it.update(answer="A") for it in q["items"][:4]], "spread them across A-D"),
+    (lambda q: q["items"][2].update(options=["Two of them", "One", "Three", "None"]), "name the statements"),
+    (lambda q: q["items"][0].update(stem="Name the research method used"), "end the stem"),
+    (lambda q: q["items"][1].update(explanation=""), "add an explanation"),
+    (lambda q: q["items"][1].update(stem="Using Table 2, which prototype is lightest?"), "Table 2, which does not exist"),
+])
+def test_extra_checks_catch_mcq_giveaways(change, message):
+    q = mcq_yaml()
+    change(q)
+    assert any(message in e for e in extra_checks.check(q)), extra_checks.check(q)
+
+
+def to_mcq_draft(q):
+    stim = [{"kind": "text", "text": b["text"]} if "text" in b else
+            {"kind": "note", "text": b["note"]} if "note" in b else
+            {"kind": "table", "table_caption": b["table"]["caption"], "table_rows": b["table"]["rows"]}
+            for b in q.get("stimulus") or []]
+    return {"title": q["title"], "difficulty": q["difficulty"], "source_note": "Fictional.", "stimulus": stim,
+            "items": [{"label": it["label"], "stem": it["stem"], "statements": it.get("statements") or [],
+                       "options": it["options"], "answer": it["answer"], "syllabus": it["syllabus"],
+                       "explanation": it["explanation"]} for it in q["items"]]}
+
+
+def test_mcq_draft_converts_and_passes():
+    from schema import MCQDraft
+    draft = MCQDraft.model_validate(to_mcq_draft(mcq_yaml()))
+    target = {"level": "SL", "kind": "mcq-set", "paper": 1, "marks": 5, "difficulty": 2, "statements": ["A2.1.1"]}
+    q = convert.to_question(draft, "bottle-set", target=target, case_study=None, model="m")
+    assert (q["paper"], q["type"], q["marks"], q["level"]) == (1, "multiple-choice", 5, "SL")
+    assert [it["label"] for it in q["items"]] == list("abcde") and "statements" not in q["items"][0]
+    assert q["items"][2]["statements"][0].startswith("fewer")
+    assert yaml.safe_load(convert.to_yaml(q)) == q
+    assert generate.validate(q, P1_SYL, HL_CTS, cov(), CFG) == []
+
+
+def test_choose_target_for_paper_1():
+    import random
+    c = coverage.coverage([], P1_SYL)
+    rng = random.Random(5)
+    t = coverage.choose_target(c, P1_SYL, CFG, rng, kind="mcq")
+    assert (t["paper"], t["kind"], t["marks"], len(t["statements"])) == (1, "mcq", 1, 1)
+    t = coverage.choose_target(c, P1_SYL, CFG, rng, kind="mcq", level="HL")
+    assert P1_SYL[t["statements"][0]]["level"] == "HL"
+    t = coverage.choose_target(c, P1_SYL, CFG, rng, kind="mcq-set", marks=6, command_terms=["Explain"])
+    assert (t["paper"], t["marks"]) == (1, 6) and "command_terms" not in t
+    assert coverage.choose_target(c, P1_SYL, CFG, rng, kind="mcq-set")["marks"] in coverage.MCQ_SET_SIZES
+    with pytest.raises(ValueError):
+        coverage.choose_target(c, P1_SYL, CFG, rng, kind="mcq-set", marks=12)
+    # Coverage counts marks by paper, so a bank with only Paper 2 marks asks for Paper 1 next.
+    c = coverage.coverage([dict(question(), marks=10)] * 3, P1_SYL)
+    assert coverage.choose_target(c, P1_SYL, CFG, rng)["paper"] == 1
+
+
+def test_mcq_prompts_and_loop():
+    target = {"level": "HL", "kind": "mcq-set", "paper": 1, "marks": 5, "difficulty": 2, "statements": ["A2.1.1"]}
+    w = generate.writer_prompt(target, None, [], cov(), P1_SYL, "")
+    assert "SET of 5 multiple-choice" in w and "Higher Level Paper 1" in w and "$" not in w
+    assert "HL Paper 1 = **40 one-mark" in w and "banned in SL" not in w
+    sl = generate.writer_prompt(dict(target, level="SL", kind="mcq", marks=1), None, [], cov(), P1_SYL, "")
+    assert "ONE stand-alone" in sl and "banned in SL questions" in sl and "$" not in sl
+    r = generate.reviewer_prompt(mcq_yaml(), target, P1_SYL)
+    assert "one defensible best answer" in r and "$" not in r
+    seen = []
+
+    class Gem(FakeGemini):
+        def ask(self, contents, schema, temperature=None):
+            seen.append((schema.__name__, contents[0] if contents else None))
+            return super().ask(contents, schema, temperature)
+    gem = Gem([to_mcq_draft(mcq_yaml()), {"passed": True, "problems": [], "fixes": []}])
+    q, result = generate.write_one(gem, dict(target, level="SL"), None, [], cov(), P1_SYL, HL_CTS, CFG, "",
+                                   lambda level, paper=2: [f"specimen {level} P{paper}"], {"steps": []})
+    assert result == "passed" and q["type"] == "multiple-choice"
+    assert seen[0] == ("MCQDraft", "specimen SL P1") and seen[1][0] == "Review"
+
+
+def test_options_from_request_paper_1(monkeypatch):
+    import argparse
+    import time
+    req = {"kind": "generate", "sent": time.time() * 1000, "count": 1, "level": "SL", "question_type": "mcq-set",
+           "marks": "5"}
+    monkeypatch.setenv("SITE_PASSWORD", "pw-123456")
+    args = argparse.Namespace(request=request_crypto.seal_request(req, "pw-123456", os.urandom(16), 100_000))
+    generate.options_from_request(args, Path("."))
+    assert (args.level, args.kind, args.marks) == ("SL", "mcq-set", "5")

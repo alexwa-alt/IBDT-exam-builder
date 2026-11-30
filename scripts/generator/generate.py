@@ -49,7 +49,7 @@ sys.path.insert(0, str(HERE))
 import convert  # noqa: E402
 import coverage  # noqa: E402
 import extra_checks  # noqa: E402
-from schema import ChallengeDraft, Draft, Review  # noqa: E402
+from schema import ChallengeDraft, Draft, MCQDraft, Review  # noqa: E402
 
 PROMPTS = HERE / "prompts"
 
@@ -145,6 +145,17 @@ CHALLENGE_STRUCTURE = """- HL Paper 2 = **80 marks in 2 h 30 min**: questions 1-
   available, so a student can design from it under exam conditions. It may draw on SL and HL content."""
 
 
+P1_STRUCTURE = {
+    "SL": """- SL Paper 1 = **30 one-mark multiple-choice questions in 1 hour**: about five stand-alone questions, then
+  sets of 3–9 questions on a case study (specimen: 1–5 stand-alone; sets 6a–e, 7a–e, 8a–c, 9a–c, 10a–i).
+- SL content only.""",
+    "HL": """- HL Paper 1 = **40 one-mark multiple-choice questions in 1 hour 30 minutes**: about seven stand-alone questions,
+  then sets of 3–9 questions on a case study (specimen: 1–7 stand-alone; sets 8a–e, 9a–e, 10a–e, 11a–c, 12a–f,
+  13a–i). SL and HL content are both assessed; this question must assess HL-only content in at least one item
+  (the specimen asks about prefabricated production, design for manufacture strategies, gear systems, the ACT
+  model, Young's modulus and robotics in manufacturing)."""}
+
+
 def compress_ids(ids):
     """['A1.1.1', 'A1.1.2', 'A1.1.3', 'B2.1.5'] -> 'A1.1.1–3, B2.1.5'."""
     by_topic = {}
@@ -191,7 +202,8 @@ def level_name(target):
 
 
 def rules_text(target, syl):
-    """rules.md with this question's paper structure, valid statement ids and word bans filled in."""
+    """rules.md (rules_mcq.md for Paper 1) with this question's paper structure, valid statement ids and word bans
+    filled in."""
     import build_bank
     hl = target.get("level") == "HL"
     ids_text, ids = valid_ids(target, syl)
@@ -208,8 +220,10 @@ def rules_text(target, syl):
     sy = ROOT / "site" / "data" / "dt" / "syllabus.json"
     if sy.exists():
         terms = json.loads(sy.read_text(encoding="utf-8")).get("terms")
-    structure = CHALLENGE_STRUCTURE if target.get("kind") == "challenge" else HL_STRUCTURE if hl else SL_STRUCTURE
-    return Template((PROMPTS / "rules.md").read_text(encoding="utf-8")).safe_substitute(
+    mcq = target.get("kind") in coverage.MCQ_KINDS
+    structure = (P1_STRUCTURE["HL" if hl else "SL"] if mcq else CHALLENGE_STRUCTURE if target.get("kind") == "challenge"
+                 else HL_STRUCTURE if hl else SL_STRUCTURE)
+    return Template((PROMPTS / ("rules_mcq.md" if mcq else "rules.md")).read_text(encoding="utf-8")).safe_substitute(
         structure=structure, level_name=level_name(target), valid_ids=ids_text, statement_rule=rule,
         hl_banned=banned, term_table=term_table(ids, syl, terms))
 
@@ -289,6 +303,8 @@ def writer_prompt(target, cs, bank, cov, syl, exemplars, photo=None):
         images = ""
     else:
         figures = "You cannot include photographs or drawings."
+    if target.get("kind") in coverage.MCQ_KINDS:
+        return mcq_writer_prompt(target, cs, bank, syl, photo, figures, images, avoid, feedback)
     if challenge:
         block = photo_block(photo, bank) if photo else challenge_case_study_block(cs, bank)
         return Template((PROMPTS / "writer_challenge.md").read_text(encoding="utf-8")).substitute(
@@ -309,6 +325,33 @@ def writer_prompt(target, cs, bank, cov, syl, exemplars, photo=None):
         min_words=lo, max_words=hi, aim_words=min(lo + 40, hi))
 
 
+def mcq_writer_prompt(target, cs, bank, syl, photo, figures, images, avoid, feedback):
+    n = target["marks"]
+    hl = target.get("level") == "HL"
+    paper_line = ("Higher Level Paper 1 (multiple choice). It may use SL content, and must use HL content in at "
+                  "least one item." if hl else "Standard Level Paper 1 (multiple choice). Never use Higher Level content.")
+    if n == 1:
+        task = ("Write ONE stand-alone multiple-choice question (like specimen questions 1–7): a short context "
+                "(or none) and one item.")
+        block = photo_block(photo, bank) if photo else (
+            "Write a short, realistic context of your own (no past-paper case study is needed). Start source_note "
+            "with 'Fictional context written for this practice paper.' unless it describes a real product accurately.")
+    else:
+        task = (f"Write a SET of {n} multiple-choice questions on ONE case study (like specimen questions 8–13): "
+                f"a case study with data, then items (a) to ({chr(ord('a') + n - 1)}).")
+        block = photo_block(photo, bank) if photo else case_study_block(cs, bank).replace(
+            "write completely new parts aimed at the 2027 syllabus", "write completely new multiple-choice items "
+            "aimed at the 2027 syllabus")
+    lo, hi = extra_checks.MCQ_WORDS["set" if n > 1 else "single"]
+    labels = " labelled a, b, c… in order" if n > 1 else " with an empty label"
+    spread = (f" Spread the answers across A–D: no letter more than {-(-n // 2)} times." if n >= 3 else "")
+    return Template((PROMPTS / "writer_mcq.md").read_text(encoding="utf-8")).substitute(
+        paper_line=paper_line, task=task, difficulty=target["difficulty"], level_name=level_name(target),
+        statements=statements_block(target["statements"], syl), case_study_block=block, figures_block=figures,
+        images_line=images, rules=rules_text(target, syl), avoid_block=avoid, feedback_block=feedback,
+        n_items=n, labels=labels, spread=spread, min_words=lo, max_words=hi)
+
+
 def reviewer_prompt(q, target, syl, photo=False):
     extra = []
     if target.get("command_terms"):
@@ -318,6 +361,17 @@ def reviewer_prompt(q, target, syl, photo=False):
         extra.append("The attached photograph is Figure 1 (photo.jpg in the YAML). Check that the stimulus "
                      "describes the product in it accurately and that the parts referring to Figure 1 can be "
                      "answered from it.")
+    if target.get("kind") in coverage.MCQ_KINDS:
+        hl = target.get("level") == "HL"
+        level_check = ("At least one item genuinely assesses HL-only content; no old-syllabus terms." if hl else
+                       "No HL content and no old-syllabus terms.")
+        extra = ("\nThe attached photograph is Figure 1 (photo.jpg in the YAML): check the stimulus against it."
+                 if photo else "")
+        return Template((PROMPTS / "reviewer_mcq.md").read_text(encoding="utf-8")).substitute(
+            paper_name=f"{'Higher' if hl else 'Standard'} Level Paper 1 (multiple choice)", n_items=target["marks"],
+            difficulty=target["difficulty"], statement_ids=", ".join(target["statements"]),
+            statements=statements_block(target["statements"], syl) + extra, rules=rules_text(target, syl),
+            level_check=level_check, draft=convert.to_yaml(q))
     if target.get("kind") == "challenge":
         paper_name = "Higher Level Paper 2, the 30-mark design challenge (questions 8-10)"
         structure = ("Three questions worth 6, 6 and 18 marks: product analysis (Analyse, strengths and weaknesses "
@@ -359,8 +413,9 @@ def write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments,
     """photo: {"path", "upload" (sent to Gemini), "sha256", "note", "credit"} for a question based on a photo.
     attachments: the specimen PDFs for the first writer call (a list), or a function level -> that list."""
     if callable(attachments):
-        attachments = attachments(target.get("level", "SL"))
-    schema = ChallengeDraft if target.get("kind") == "challenge" else Draft
+        attachments = attachments(target.get("level", "SL"), target.get("paper", 2))
+    schema = (MCQDraft if target.get("kind") in coverage.MCQ_KINDS else
+              ChallengeDraft if target.get("kind") == "challenge" else Draft)
     base = writer_prompt(target, cs, bank, cov, syl, exemplars, photo)
     qid_holder = {}
     files = {convert.PHOTO_FILE: photo["path"]} if photo else None
@@ -426,7 +481,8 @@ def options_from_request(args, work):
     req = open_request(args.request, "generate")
     args.count = int(req.get("count") or 1)
     args.level = req.get("level") if req.get("level") in ("SL", "HL") else None
-    args.kind = req.get("question_type") if req.get("question_type") in ("short", "challenge") else None
+    args.kind = req.get("question_type") if req.get("question_type") in ("short", "challenge", "mcq", "mcq-set") \
+        else None
     args.marks = req.get("marks") or None
     args.difficulty = req.get("difficulty") or None
     args.statements = req.get("statements") or None
@@ -461,9 +517,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--count", type=int, default=1)
     ap.add_argument("--level", type=str.upper, choices=["SL", "HL"], help="SL or HL (default: whatever the bank needs)")
-    ap.add_argument("--kind", type=str.lower, choices=["short", "challenge"],
+    ap.add_argument("--kind", type=str.lower, choices=["short", "challenge", "mcq", "mcq-set"],
                     help="short: a 6/10-mark question; challenge: the 30-mark HL design challenge")
-    ap.add_argument("--marks", type=int, choices=[6, 10])
+    ap.add_argument("--marks", type=int, choices=range(2, 11), metavar="{6,10 | 2-10 for --kind mcq-set}",
+                    help="6 or 10 for a Paper 2 question; the number of questions for a multiple-choice set")
     ap.add_argument("--difficulty", type=int, choices=[1, 2, 3])
     ap.add_argument("--statements", help="comma-separated statement ids")
     ap.add_argument("--case-study", help="past-paper reference, e.g. 26M.2.SL.TZ1.6")
@@ -539,14 +596,18 @@ def main():
 
     specimens = {}
 
-    def attachments(level):
-        """The specimen PDFs for this level, uploaded to Gemini the first time they are needed."""
-        if level in specimens:
-            return specimens[level]
-        key, intro = (("specimen_hl_paper2", "The attached PDF holds the IB specimen HL Papers 1 and 2 and their "
-                       "markschemes: copy the style of HL Paper 2.") if level == "HL" else
-                      ("specimen_sl_paper2", "The attached PDFs are the IB specimen SL Paper 2 and its markscheme: "
-                       "copy their style."))
+    def attachments(level, paper=2):
+        """The specimen PDFs for this level and paper, uploaded to Gemini the first time they are needed."""
+        if (level, paper) in specimens:
+            return specimens[(level, paper)]
+        if paper == 1:
+            key, intro = ("specimen_paper1", "The attached PDF holds all the IB specimen papers (first assessment "
+                          f"2027) and their markschemes: copy the style of {level} Paper 1 (multiple choice).")
+        else:
+            key, intro = (("specimen_hl_paper2", "The attached PDF holds the IB specimen HL Papers 1 and 2 and their "
+                           "markschemes: copy the style of HL Paper 2.") if level == "HL" else
+                          ("specimen_sl_paper2", "The attached PDFs are the IB specimen SL Paper 2 and its markscheme: "
+                           "copy their style."))
         files = []
         if drive:
             for i, fid in enumerate(cfg["drive"].get(key) or []):
@@ -557,8 +618,8 @@ def main():
                 except Exception as e:  # noqa: BLE001 - the prompt still works without the specimen
                     say(f"::warning::Specimen part {i + 1} ({level}) could not be attached ({type(e).__name__}); "
                         "share it with the robot account.")
-        specimens[level] = [intro] + files if files else []
-        return specimens[level]
+        specimens[(level, paper)] = [intro] + files if files else []
+        return specimens[(level, paper)]
     if photo:
         try:
             photo["upload"] = gem.upload(photo["path"], "image/jpeg")
@@ -593,13 +654,16 @@ def main():
         try:
             target = coverage.choose_target(cov, syl, cfg, rng, args.marks, args.difficulty, args.statements,
                                             args.command_terms, terms_ok, level=args.level, kind=args.kind)
-            cs = None if photo else coverage.choose_case_study(
+            cs = None if photo or target["kind"] == "mcq" else coverage.choose_case_study(
                 catalogue, target, cov, cfg["max_questions_per_case_study"], rng, args.case_study)
         except ValueError as e:
             say(f"::error::{e}")
             summary(f"- Could not start: {e}")
             break
-        what = "HL design challenge" if target["kind"] == "challenge" else f"{target['level']} {target['marks']}-mark"
+        what = {"challenge": "HL design challenge",
+                "mcq": f"{target['level']} Paper 1 multiple-choice question",
+                "mcq-set": f"{target['level']} Paper 1 set of {target['marks']} multiple-choice questions"}.get(
+            target["kind"], f"{target['level']} {target['marks']}-mark")
         label = f"{what}, difficulty {target['difficulty']}, {', '.join(target['statements'])}"
         if target.get("command_terms"):
             label += f"; terms {', '.join(target['command_terms'])}"
