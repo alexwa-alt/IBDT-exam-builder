@@ -786,3 +786,111 @@ def test_options_from_request_level_and_type(monkeypatch):
     args = argparse.Namespace(request=request_crypto.seal_request(req, "pw-123456", salt, 100_000))
     generate.options_from_request(args, Path("."))
     assert args.level is None and args.kind is None
+
+
+# ---------------------------------------------------------------- requests Google never answers
+class ReadTimeout(Exception):
+    """Stands in for httpx/httpx2 ReadTimeout (matched by class name, like the real ones)."""
+
+
+def _timeout_client(fail_times, calls):
+    import types as pytypes
+
+    class Client:
+        def __init__(self, key):
+            self.models = pytypes.SimpleNamespace(generate_content=self.generate)
+            self.files = pytypes.SimpleNamespace(upload=lambda **k: None)
+
+        def generate(self, model, contents, config):
+            calls.append(model)
+            if len(calls) <= fail_times:
+                raise ReadTimeout("The read operation timed out")
+            usage = pytypes.SimpleNamespace(total_token_count=1, prompt_token_count=1, candidates_token_count=0,
+                                            thoughts_token_count=0)
+            return pytypes.SimpleNamespace(parsed={"passed": True, "problems": [], "fixes": []}, usage_metadata=usage)
+    return Client
+
+
+def test_no_answer_is_retried(monkeypatch, capsys):
+    import gemini
+    from schema import Review
+    monkeypatch.setattr(gemini.time, "sleep", lambda s: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.delenv("GEMINI_API_KEY2", raising=False)
+    calls = []
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: _timeout_client(1, calls)(key))
+    gem = gemini.Gemini("pro", timeout_s=30)
+    assert gem.ask(["hello"], Review)["passed"]
+    assert len(calls) == 2 and gem.calls == 1 and gem.attempts == 2
+    assert "did not answer" in capsys.readouterr().out
+
+
+def test_never_answering_gives_up_after_four_tries(monkeypatch):
+    import gemini
+    from schema import Review
+    monkeypatch.setattr(gemini.time, "sleep", lambda s: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.delenv("GEMINI_API_KEY2", raising=False)
+    calls = []
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: _timeout_client(99, calls)(key))
+    gem = gemini.Gemini("pro", timeout_s=30)
+    with pytest.raises(RuntimeError, match="did not answer after 4 tries"):
+        gem.ask(["hello"], Review)
+    assert len(calls) == 4 and gem.calls == 0
+
+
+def test_other_errors_are_not_retried(monkeypatch):
+    import gemini
+    import types as pytypes
+    from schema import Review
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.delenv("GEMINI_API_KEY2", raising=False)
+
+    def boom(**k):
+        raise ValueError("bad request built by us")
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: pytypes.SimpleNamespace(
+        models=pytypes.SimpleNamespace(generate_content=boom)))
+    with pytest.raises(ValueError):
+        gemini.Gemini("pro").ask(["hello"], Review)
+
+
+def test_client_gets_the_time_limit(monkeypatch):
+    import gemini
+    seen = {}
+
+    class FakeGenai:
+        @staticmethod
+        def Client(api_key, http_options):
+            seen.update(http_options)
+            return object()
+    import google
+    monkeypatch.setattr(google, "genai", FakeGenai, raising=False)
+    monkeypatch.setitem(sys.modules, "google.genai", FakeGenai)
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.delenv("GEMINI_API_KEY2", raising=False)
+    gemini.Gemini("pro", timeout_s=600)
+    assert seen == {"api_version": "v1beta", "timeout": 600000}
+    assert CFG["request_timeout_s"] == 600
+
+
+def test_retopic_saves_each_batch_and_shows_progress(capsys):
+    import catalogue
+    from schema import TopicsReply
+
+    class Gem:
+        calls = 0
+
+        def ask(self, contents, schema):
+            Gem.calls += 1
+            refs = [line.split()[2] for line in contents[0].splitlines() if line.startswith("CASE STUDY ")]
+            return TopicsReply.model_validate({"items": [{"reference": r, "suits_topics": ["A3.2", "B2.1"]}
+                                                         for r in refs]})
+    items = [{"reference": f"R{i}", "product": "p", "text": "t", "suits_topics": ["A1.1"], "data": "none"}
+             for i in range(6)]
+    saves = []
+    catalogue.retopic(Gem(), items, lambda x: saves.append([c["suits_topics"] for c in x]), "test")
+    assert Gem.calls == 2 and len(saves) == 2
+    assert saves[0][:4] == [["A3.2", "B2.1"]] * 4 and saves[0][4] == ["A1.1"]     # saved after the first batch
+    assert all(c["suits_topics"] == ["A3.2", "B2.1"] for c in items)
+    out = capsys.readouterr().out
+    assert "asking about case studies 1–4 of 6" in out and "5–6 of 6" in out

@@ -64,7 +64,8 @@ def main():
     cfg = yaml.safe_load((ROOT / "generator.yaml").read_text(encoding="utf-8"))
     from gemini import Gemini
     gem = Gemini(cfg["model"], 0.1, 32000, max_calls=80, backup_model=cfg.get("backup_model"),
-                 busy_fallback=cfg.get("busy_fallback_model"), backup_busy_fallback=cfg.get("backup_busy_fallback_model"))
+                 busy_fallback=cfg.get("busy_fallback_model"), backup_busy_fallback=cfg.get("backup_busy_fallback_model"),
+                 timeout_s=cfg.get("request_timeout_s", 600))
 
     drive = None
     if not args.out or not args.retopic:
@@ -116,12 +117,13 @@ def main():
     print(f"saved {len(out)} case studies to {where} ({gem.calls} Gemini calls)")
 
 
-def retopic(gem, items, save, where, batch=8):
+def retopic(gem, items, save, where, batch=4):
     """Ask again which topics (now including HL-only ones) each saved case study suits, from its saved text.
     Everything else in the catalogue (including hand corrections) is kept."""
     from schema import TopicsReply
     for i in range(0, len(items), batch):
         chunk = items[i:i + batch]
+        print(f"asking about case studies {i + 1}–{i + len(chunk)} of {len(items)}…", flush=True)
         text = "\n\n".join(f"CASE STUDY {c['reference']} ({c.get('product', '')})\n{c.get('text', '')}\n"
                             f"Data: {c.get('data') or 'none'}" for c in chunk)
         reply = gem.ask([f"For each IB Design Technology case study below, list which of these new-syllabus topics "
@@ -131,7 +133,7 @@ def retopic(gem, items, save, where, batch=8):
         for c in chunk:
             if got.get(c["reference"]):
                 c["suits_topics"] = got[c["reference"]]
-                print(f"  {c['reference']}: topics {', '.join(c['suits_topics'])}")
+                print(f"  {c['reference']}: topics {', '.join(c['suits_topics'])}", flush=True)
         save(items)
     print(f"re-tagged {len(items)} case studies in {where} ({gem.calls} Gemini calls)")
 

@@ -16,6 +16,9 @@ temperature: 0.7
 price_per_million: {input: 2.0, output: 12.0}
 backup_price_per_million: {input: 0, output: 0}   # the backup key is free
 max_output_tokens: 16000
+# Longest wait for one Gemini reply, in seconds. A request Google never answers is sent again (4 tries in all)
+# instead of waiting until GitHub stops the job. Writing with the specimen PDFs can take a few minutes.
+request_timeout_s: 600
 
 # Limits, so a runaway run (or a button pressed many times) cannot use up the Gemini quota.
 max_per_run: 5            # questions per run
