@@ -159,7 +159,7 @@ the bank already use it. Anything left blank is chosen to fill the bank's bigges
 chosen, Gemini is nudged towards the terms the bank uses least. While the job runs, the Generate button becomes a progress bar (waiting, setting up, writing with an estimate of the
 time left at about 5 minutes per question, updating the site); it carries on if the dialog is closed or the page
 reloaded. Questions appear about 10 minutes later. If a run writes nothing (every draft failed the checks or
-the review, or the daily limit was reached) or stops with a problem, the bar turns amber and says so, with **Try again
+the review) or stops with a problem, the bar turns amber and says so, with **Try again
 with the same settings** (showing its estimated cost) and **Change settings**.
 
 **Keeping costs down.** The generator sends Gemini only the specimen pages for the kind of question it is
@@ -241,7 +241,9 @@ Keep it private: the refresh token gives full access to your Google Drive. It is
 and Catalogue jobs. To cancel it, remove *DT question generator* at <https://myaccount.google.com/permissions>.
 If Google ever refuses it (the run says so), repeat steps 3–4.
 
-To change the model, the number per night, the daily cap or the mix of marks and difficulty, edit
+The daily cap (`max_per_day`) limits only the nightly scheduled run; runs started by staff are not capped, and the
+paid key's spending limit in Google AI Studio is what stops them costing too much. To change the model, the number
+per night, the daily cap or the mix of marks and difficulty, edit
 `generator.yaml`. To change the time, edit the `cron` line in `.github/workflows/generate.yml`. GitHub often
 starts scheduled runs late, so any run that adds a question (nightly or on demand) rebuilds the site straight
 away rather than waiting for the next nightly build.

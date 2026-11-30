@@ -224,8 +224,7 @@ const Staff = (() => {
       }, 1500);
     } else if (run.conclusion === 'success') {
       showRetry('No questions were written this time.', ' Gemini\'s drafts didn\'t pass the automatic checks or the ' +
-        'review (this happens, especially with HL questions; the attempt still cost money). It can also mean ' +
-        'today\'s limit of 8 AI-written questions has been reached.');
+        'review (this happens, especially with HL questions; the attempt still cost money).');
     } else {
       showRetry('The job stopped with a problem.', ' Try again, or ask the site administrator to check the Generate ' +
         'questions run if it keeps happening.');
