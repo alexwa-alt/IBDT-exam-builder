@@ -14,7 +14,8 @@ backup_busy_fallback_model: gemini-3.5-flash   # older than "latest", so often l
 temperature: 0.7
 # Price per million tokens in US dollars, only used to estimate each run's cost in its summary.
 # Check https://ai.google.dev/gemini-api/docs/pricing when changing the model. Thinking counts as output.
-price_per_million: {input: 2.0, output: 12.0}
+# cached_input: input Google serves from its cache (implicit caching), billed at a 90% discount.
+price_per_million: {input: 2.0, output: 12.0, cached_input: 0.2}
 backup_price_per_million: {input: 0, output: 0}   # the backup key is free
 # For the website's cost estimates: US dollars to Thai baht. Checked 30 Nov 2026 (about 32.4-33.8 recently);
 # update it when the rate moves. The next site build (nightly, or Build and publish) picks it up.
@@ -26,7 +27,8 @@ request_timeout_s: 600
 
 # Limits, so a runaway run (or a button pressed many times) cannot use up the Gemini quota.
 max_per_run: 5            # questions per run
-max_per_day: 8            # AI questions added to the bank per day (counted from source.generated_on)
+max_per_day: 8            # AI questions added to the bank per day (a batch of stand-alone MCQs counts as one)
+mcq_batch: 5             # stand-alone multiple-choice questions are written this many at a time (cheaper per question)
 max_calls_per_question: 6 # answered calls: writer + repairs + reviewer + revision (refusals/retries don't count)
 repair_attempts: 2        # times Gemini may fix checker errors before the draft is thrown away
 
@@ -49,14 +51,16 @@ drive:
   # Copies kept in the bank's reference/ folder, which the robot account can read (the originals are in the
   # department shared drive, which it cannot see).
   past_papers_pdf: 1mwQaJjwJEtf1KC4ZnA3nN7cwxcZa6kTG      # reference/past_papers_case_studies.pdf
-  specimen_sl_paper2:                                     # specimen SL Paper 2 and its markscheme (Parts 10-12)
-    - 1YjJFOnQjuxwKwQTRbPj06x3dfJXrn4w2                   # reference/specimen_sl_p2_part10.pdf
-    - 1Iwrhoc6dGDXBY_naCha4Z7lG2fi6Z4LZ                   # reference/specimen_sl_p2_part11.pdf
-    - 1d0icdz8sS986u5BgNm06TtERov42zsDo                   # reference/specimen_sl_p2_part12_markscheme.pdf
-  specimen_paper1:                                        # all four specimen papers (SL/HL Paper 1 and 2)
-    - 1yJp99Ij2EFdZ9yoy8XuyZZpc8fmAx5Kg                   # reference/Specimen Papers 2027 - English 1.pdf
-  specimen_hl_paper2:                                     # specimen HL Papers 1 and 2 with markschemes
-    - 1yJp99Ij2EFdZ9yoy8XuyZZpc8fmAx5Kg                   # reference/Specimen Papers 2027 - English 1.pdf
+  # The four IB specimen papers and markschemes in one PDF (reference/Specimen Papers 2027 - English 1.pdf, 144
+  # pages). Only the pages for the kind of question being written are sent to Gemini: the whole file is about
+  # 63,000 tokens (about $0.13 per question), the right pages about a sixth of that.
+  specimen_file: 1yJp99Ij2EFdZ9yoy8XuyZZpc8fmAx5Kg
+  specimen_pages:              # page numbers in that file (1 = first page)
+    SL-1: "83-106"             # SL Paper 1 and its markscheme
+    HL-1: "3-26"               # HL Paper 1 and its markscheme
+    SL-2: "107-144"            # SL Paper 2 and its markscheme
+    HL-2: "27-47, 66-75"       # HL Paper 2 questions 1-7 and their markscheme
+    HL-challenge: "48-62, 76-82"   # HL Paper 2 questions 8-10 (the design challenge) and their markscheme
   exemplars: [bmw-ix5-hydrogen, daav-airport-wheelchair]  # bank questions shown to Gemini as examples
   reference_folder: reference          # in the bank root: holds case_studies.json
   log_folder: generation-log           # in the bank root: one private log file per run

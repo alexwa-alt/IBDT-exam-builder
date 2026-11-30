@@ -15,7 +15,7 @@ HL_ONLY_TOPICS = ["A3.2", "A3.3", "A3.4", "A4.1", "B3.2", "B3.3", "B3.4", "B4.1"
 CHALLENGE_TOPICS = ["B2.1", "B1.1", "C3.1", "A2.1"]
 CHALLENGE_MARKS = 30
 # Paper 1 multiple-choice sets: sizes drawn from these (the specimens have sets of 3, 5, 6 and 9).
-MCQ_SET_SIZES = [3, 5, 5, 5, 6, 9]
+MCQ_SET_SIZES = [5, 5, 5, 6, 6, 9]   # 5-6 preferred: a set costs about the same whatever its size (3 only on request)
 MCQ_KINDS = ("mcq", "mcq-set")
 
 
@@ -61,10 +61,12 @@ def coverage(bank, syl):
            "today": 0, "feedback": [], "levels": Counter(), "kinds": Counter(), "hl_marks": Counter(),
            "hl_short": 0, "paper_marks": Counter(), "kind_marks": Counter()}
     today = datetime.date.today().isoformat()
+    today_runs = set()          # a batch of stand-alone MCQs counts once towards the daily cap
     for q in bank:
         src = q.get("source") or {}
         if src.get("generated_on") == today:
-            cov["today"] += 1
+            today_runs.add(src.get("batch") or q.get("id"))
+            cov["today"] = len(today_runs)
         if q.get("status") == "rejected":
             for r in (q.get("review_history") or [])[-1:]:
                 if r.get("reason"):
@@ -209,8 +211,9 @@ def choose_target(cov, syl, cfg, rng=None, marks=None, difficulty=None, statemen
             extra = min(hl_only, key=lambda sid: (cov["statements"].get(sid, 0), rng.random()))
             sts.append(extra)     # an HL question needs HL content; add the least-used HL-only statement
     elif kind in MCQ_KINDS:
-        n_statements = 1 if kind == "mcq" else min(marks, rng.choice([3, 4]))
-        n_topics = 1 if kind == "mcq" else min(n_statements, rng.choice([2, 3]))
+        batch = int(cfg.get("mcq_batch") or 1) if kind == "mcq" else 1
+        n_statements = batch if kind == "mcq" else min(marks, rng.choice([3, 4]))    # one per stand-alone question
+        n_topics = min(n_statements, 3) if kind == "mcq" else min(n_statements, rng.choice([2, 3]))
         topics = sorted({s["topic"] for s in ok.values()}, key=lambda t: (cov["topics"].get(t, 0), rng.random()))
         fixed = ()
         if level == "HL":         # HL Paper 1 items carry HL content
@@ -245,6 +248,8 @@ def choose_target(cov, syl, cfg, rng=None, marks=None, difficulty=None, statemen
         sts = _pick_statements(pool, topics, n_topics, n_statements, cov, rng, fixed)
     target = {"level": level, "kind": kind, "paper": paper, "marks": marks, "difficulty": difficulty,
               "statements": sorted(set(sts)),
+              **({"batch": int(cfg.get("mcq_batch") or 1)} if kind == "mcq" and int(cfg.get("mcq_batch") or 1) > 1
+                 else {}),
               "topics": sorted({s.rsplit(".", 1)[0] for s in sts})}
     if command_terms and kind not in MCQ_KINDS:     # multiple-choice items have no command terms
         terms = list(dict.fromkeys(t.strip().capitalize() for t in command_terms if t.strip()))

@@ -160,6 +160,16 @@ chosen, Gemini is nudged towards the terms the bank uses least. While the job ru
 time left at about 5 minutes per question, updating the site); it carries on if the dialog is closed or the page
 reloaded. Questions appear about 10 minutes later.
 
+**Keeping costs down.** The generator sends Gemini only the specimen pages for the kind of question it is
+writing (`specimen_pages` in `generator.yaml`, cut from the full specimen file during the run) rather than all 144
+pages, which saves about $0.10 a question. Stand-alone Paper 1 questions are written **5 at a time**
+(`mcq_batch`): one call writes the batch and one call reviews it, and each question is kept or dropped on its own,
+so they cost about a quarter as much each. When it chooses the size of a Paper 1 set it prefers 5-6 questions (a
+set costs about the same whatever its size). The reviewer's recent objections are kept in Drive
+`generation-log/review_notes.json` and shown to the writer next time, with a standing list of the most common
+ones, so fewer drafts are rejected. Each run's private log records the tokens of every call, including the
+cached input (billed at `cached_input`, a 90% discount) and Gemini's thinking (billed as output).
+
 **Cost estimate.** Above the Generate button the dialog shows what the request should cost, in US dollars with Thai
 baht in brackets, e.g. "about $1.27 (฿42) for 3 attempts", and, once there is enough history, the average cost per
 question that passes review (rejected drafts still cost money). The figures come from `generation-log/costs.json`

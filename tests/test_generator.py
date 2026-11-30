@@ -768,7 +768,7 @@ def test_challenge_loop_uses_challenge_schema_and_hl_specimen():
     gem = Gem([to_challenge_draft(challenge_yaml()), {"passed": True, "problems": [], "fixes": []}])
     target = {"level": "HL", "kind": "challenge", "marks": 30, "difficulty": 2, "statements": ["B2.1.1"]}
     q, result = generate.write_one(gem, target, None, [], cov(), HL_SYL, HL_CTS, CFG, "",
-                                   lambda level, paper=2: [f"specimen {level}"], {"steps": []})
+                                   lambda level, paper=2, kind="short": [f"specimen {level}"], {"steps": []})
     assert result == "passed" and q["type"] == "design-challenge"
     assert seen[0] == ("ChallengeDraft", "specimen HL") and seen[1][0] == "Review"
 
@@ -1125,7 +1125,8 @@ def test_choose_target_for_paper_1():
     c = coverage.coverage([], P1_SYL)
     rng = random.Random(5)
     t = coverage.choose_target(c, P1_SYL, CFG, rng, kind="mcq")
-    assert (t["paper"], t["kind"], t["marks"], len(t["statements"])) == (1, "mcq", 1, 1)
+    assert (t["paper"], t["kind"], t["marks"], t["batch"]) == (1, "mcq", 1, CFG["mcq_batch"])
+    assert 1 < len(t["statements"]) <= CFG["mcq_batch"]      # about one statement per question (tiny test syllabus)
     t = coverage.choose_target(c, P1_SYL, CFG, rng, kind="mcq", level="HL")
     assert P1_SYL[t["statements"][0]]["level"] == "HL"
     t = coverage.choose_target(c, P1_SYL, CFG, rng, kind="mcq-set", marks=6, command_terms=["Explain"])
@@ -1155,7 +1156,7 @@ def test_mcq_prompts_and_loop():
             return super().ask(contents, schema, temperature)
     gem = Gem([to_mcq_draft(mcq_yaml()), {"passed": True, "problems": [], "fixes": []}])
     q, result = generate.write_one(gem, dict(target, level="SL"), None, [], cov(), P1_SYL, HL_CTS, CFG, "",
-                                   lambda level, paper=2: [f"specimen {level} P{paper}"], {"steps": []})
+                                   lambda level, paper=2, kind="short": [f"specimen {level} P{paper}"], {"steps": []})
     assert result == "passed" and q["type"] == "multiple-choice"
     assert seen[0] == ("MCQDraft", "specimen SL P1") and seen[1][0] == "Review"
 
@@ -1236,3 +1237,114 @@ def test_fetch_drive_takes_only_costs_json_from_generation_log(tmp_path, monkeyp
 def test_site_settings_carry_the_baht_rate():
     import encrypt_site
     assert encrypt_site.site_settings()["usd_to_thb"] == CFG["usd_to_thb"] > 0
+
+
+# ---------------------------------------------------------------- cheaper generation (30 Nov 2026 cost review)
+def test_specimen_pages_are_cut_out(tmp_path):
+    import pymupdf
+    src = tmp_path / "full.pdf"
+    with pymupdf.open() as doc:
+        for n in range(1, 11):
+            doc.new_page().insert_text((72, 72), f"page {n}")
+        doc.save(str(src))
+    assert generate.page_numbers("2-4, 8") == [2, 3, 4, 8]
+    out = generate.extract_pages(src, "2-4, 8, 30", tmp_path / "part.pdf")    # 30 is past the end: skipped
+    with pymupdf.open(str(out)) as d:
+        assert [d[i].get_text().strip() for i in range(d.page_count)] == ["page 2", "page 3", "page 4", "page 8"]
+    with pytest.raises(ValueError):
+        generate.extract_pages(src, "40-41", tmp_path / "none.pdf")
+
+
+def test_each_kind_of_question_has_its_specimen_pages():
+    pages = CFG["drive"]["specimen_pages"]
+    keys = {generate.specimen_key(lv, p, k) for lv in ("SL", "HL") for p, k in ((1, "mcq"), (1, "mcq-set"), (2, "short"))}
+    keys.add(generate.specimen_key("HL", 2, "challenge"))
+    assert keys == set(pages) == set(generate.SPECIMEN_INTRO)
+    assert all(len(generate.page_numbers(r)) < 40 for r in pages.values())     # never the whole 144-page file
+
+
+def test_sets_prefer_five_or_six_questions():
+    assert 3 not in coverage.MCQ_SET_SIZES and set(coverage.MCQ_SET_SIZES) <= {5, 6, 9}
+
+
+def test_cached_and_thinking_tokens_are_logged_and_priced(monkeypatch):
+    import types as pytypes
+    import gemini
+    from schema import Review
+
+    class Client:
+        def __init__(self, key):
+            self.models = pytypes.SimpleNamespace(generate_content=self.generate)
+
+        def generate(self, model, contents, config):
+            usage = pytypes.SimpleNamespace(total_token_count=0, prompt_token_count=100_000, candidates_token_count=1_000,
+                                            thoughts_token_count=4_000, cached_content_token_count=60_000)
+            return pytypes.SimpleNamespace(parsed={"passed": True, "problems": [], "fixes": []}, usage_metadata=usage)
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.delenv("GEMINI_API_KEY2", raising=False)
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: Client(key))
+    gem = gemini.Gemini("pro")
+    gem.ask(["x"], Review)
+    assert gem.call_log == [{"model": "pro", "schema": "Review", "input": 100_000, "cached": 60_000,
+                             "output": 5_000, "thinking": 4_000}]
+    assert (gem.cached_tokens, gem.thinking_tokens) == (60_000, 4_000)
+    # 40k uncached x $2 + 60k cached x $0.20 + 5k output x $12 (per million)
+    assert gem.cost([CFG["price_per_million"]]) == pytest.approx(0.08 + 0.012 + 0.06)
+    assert gem.cost([{"input": 2.0, "output": 12.0}]) == pytest.approx(0.2 + 0.06)   # no cached price: full rate
+
+
+def _single_draft(title, answer="A", options=None):
+    d = to_mcq_draft(mcq_yaml("mcq_single"))
+    d["title"] = title
+    d["items"][0].update(answer=answer, options=options or ["3", "0.33", "32", "64"])
+    return d
+
+
+def test_batch_keeps_the_good_ones_and_fixes_or_drops_the_rest():
+    target = {"level": "HL", "kind": "mcq", "paper": 1, "marks": 1, "batch": 3, "difficulty": 2,
+              "statements": ["A3.3.1"]}
+    bad = _single_draft("Gear three", options=["3", "0.33", "32"])         # only 3 options: fails the checks
+    replies = [
+        {"questions": [_single_draft("Gear one"), _single_draft("Gear two"), bad]},
+        {"questions": [_single_draft("Gear three fixed")]},                    # repair of the bad one
+        {"reviews": [{"number": 1, "passed": True, "problems": [], "fixes": []},
+                     {"number": 2, "passed": False, "problems": ["Item gives the answer away"], "fixes": ["Reword"]},
+                     {"number": 3, "passed": True, "problems": [], "fixes": []}]},
+        {"questions": [_single_draft("Gear two revised")]},                    # revision of the rejected one
+        {"reviews": [{"number": 1, "passed": False, "problems": ["Still a giveaway"], "fixes": []}]},
+    ]
+    gem = FakeGemini(replies)
+    log = {"steps": []}
+    qs, result = generate.write_mcq_batch(gem, target, [], cov(), P1_SYL, HL_CTS, CFG,
+                                          lambda *a: ["specimen"], log, batch_id="b1")
+    assert [q["title"] for q in qs] == ["Gear one", "Gear three fixed"] and result == "2 of 3 passed"
+    assert len({q["id"] for q in qs}) == 2 and all(q["source"]["batch"] == "b1" for q in qs)
+    assert gem.calls == 5 and not gem.replies
+    import notes
+    assert notes.problems_in(log) == ["Item gives the answer away", "Still a giveaway"]
+
+
+def test_batch_costs_and_daily_cap():
+    import costs
+    t = {"level": "SL", "kind": "mcq", "marks": 1, "batch": 5}
+    e = costs.entry({"target": t, "cost_usd": 0.27, "ids": ["a", "b", "c"]})
+    assert (e["type"], e["size"], e["added"], e["batch"]) == ("SL-mcq", 5, 3, True)
+    today = datetime.date.today().isoformat()
+    bank = [dict(question(qid=f"q{i}"), source={"generated_on": today, "batch": "b1"}) for i in range(5)]
+    bank.append(dict(question(qid="solo"), source={"generated_on": today}))
+    assert coverage.coverage(bank, SYL)["today"] == 2          # the batch of 5 counts once
+
+
+def test_reviewer_notes_reach_the_writer():
+    import notes
+    target = {"level": "HL", "kind": "mcq-set", "paper": 1, "marks": 5, "difficulty": 2, "statements": ["A2.1.1"]}
+    logs = [{"target": target, "steps": [{"step": "review", "passed": False, "problems": ["Item b is recall"]},
+                                        {"step": "review", "passed": True, "problems": ["minor"]}]}]
+    n = notes.update({"HL-mcq-set": ["older"]}, logs)
+    assert n["HL-mcq-set"] == ["older", "Item b is recall"]
+    assert notes.update("junk", [])  == {}
+    c = cov(review_notes=n)
+    w = generate.writer_prompt(target, None, [], c, P1_SYL, "")
+    assert "RECENTLY SENT BACK" in w and "Item b is recall" in w
+    assert "Why drafts are sent back" in w                                     # the standing list of objections
+    assert "RECENTLY SENT BACK" not in generate.writer_prompt(dict(target, level="SL"), None, [], c, P1_SYL, "")

@@ -28,5 +28,4 @@ THE DRAFT (YAML)
 $draft
 
 OUTPUT
-Return JSON: passed (true only if the draft could go to students after, at most, small wording edits),
-problems (each a specific problem, naming the item), fixes (each a specific change that would solve a problem).
+$output

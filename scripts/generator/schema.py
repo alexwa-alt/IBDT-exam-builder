@@ -97,10 +97,26 @@ class MCQDraft(BaseModel):
         None, description="Only when a product photograph is attached: its caption, starting 'Figure 1: '")
 
 
+class MCQBatch(BaseModel):
+    """Several stand-alone multiple-choice questions written in one call (each a complete one-item question)."""
+    questions: list[MCQDraft]
+
+
 class Review(BaseModel):
     passed: bool = Field(description="True only if the draft could go to students after small wording edits")
     problems: list[str]
     fixes: list[str]
+
+
+class BatchReviewItem(BaseModel):
+    number: int = Field(description="The question's number in the batch (1, 2, 3, …)")
+    passed: bool = Field(description="True only if this question could go to students after small wording edits")
+    problems: list[str]
+    fixes: list[str]
+
+
+class BatchReview(BaseModel):
+    reviews: list[BatchReviewItem]
 
 
 class Figure(BaseModel):

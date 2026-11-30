@@ -28,8 +28,10 @@ const Staff = (() => {
       'design specifications, a design drawing and an evaluation. Its marks and command terms are fixed.',
     'SL-mcq-set': 'A Paper 1 set: a case study followed by one-mark multiple-choice questions (a), (b), (c)… on SL content.',
     'HL-mcq-set': 'A Paper 1 set on a case study, with at least one question on HL-only content.',
-    'SL-mcq': 'One stand-alone Paper 1 multiple-choice question on SL content (like specimen questions 1–5).',
-    'HL-mcq': 'One stand-alone Paper 1 multiple-choice question on HL-only content (like HL specimen questions 6–7).',
+    'SL-mcq': 'Stand-alone Paper 1 multiple-choice questions on SL content (like specimen questions 1–5), written ' +
+      '5 at a time: much cheaper per question than one at a time. Each one is reviewed and kept or dropped on its own.',
+    'HL-mcq': 'Stand-alone Paper 1 multiple-choice questions on HL-only content (like HL specimen questions 6–7), ' +
+      'written 5 at a time. Each one is reviewed and kept or dropped on its own.',
   };
   // Type value -> what the request asks for.
   const TYPES = {
@@ -41,7 +43,9 @@ const Staff = (() => {
   // into the site by the nightly build); these rough figures per attempt (US dollars, from the first runs on
   // 30 Nov 2026) are used for a type with fewer than MIN_ATTEMPTS records. A set costs about the same whatever
   // its size (3- and 5-question sets both cost about $0.42): most of the cost is the prompt and the specimen.
-  const COST_DEFAULTS = { short: 0.45, challenge: 0.90, mcq: 0.30, 'mcq-set': 0.42 };
+  // Stand-alone MCQs are written in batches of MCQ_BATCH (generator.yaml mcq_batch): one batch is one "attempt".
+  const COST_DEFAULTS = { short: 0.45, challenge: 0.90, mcq: 0.27, 'mcq-set': 0.42 };
+  const MCQ_BATCH = 5;
   const MIN_ATTEMPTS = 2;
   let costs = [];       // [{type: 'HL-mcq-set', size, added, usd, calls, date}]
   let thb = 0;          // baht per US dollar (settings.json), 0 = show dollars only
@@ -119,11 +123,12 @@ const Staff = (() => {
   const started = step => step && step.started_at && step.status !== 'queued' && step.status !== 'pending';
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-  function watchGenerate(since, count) {
+  function watchGenerate(since, count, what) {
     if (genWatching) return;
     genWatching = true;
-    store.set(GEN_RUN_KEY, { since, count });
-    const expected = count * MINUTES_PER_QUESTION * 60000;
+    what = what || plural(count, 'question');
+    store.set(GEN_RUN_KEY, { since, count, what });
+    const expected = count * MINUTES_PER_QUESTION * 60000;        // a batch of stand-alone MCQs takes about as long as one question
     const tick = async () => {
       try {
         const runs = await github('actions/workflows/generate.yml/runs?event=workflow_dispatch&per_page=5');
@@ -143,7 +148,7 @@ const Staff = (() => {
           } else if (started(write)) {
             const done = (Date.now() - new Date(write.started_at).getTime()) / expected;
             const left = Math.ceil((expected - (Date.now() - new Date(write.started_at).getTime())) / 60000);
-            showProgress(10 + 80 * Math.min(done, 0.97), `Writing ${plural(count, 'question')} with Gemini… ` +
+            showProgress(10 + 80 * Math.min(done, 0.97), `Writing ${what} with Gemini… ` +
               (left > 0 ? `about ${plural(left, 'minute')} left.` : 'taking a little longer than usual.'));
           } else {
             showProgress(10, 'Setting up…');
@@ -350,7 +355,8 @@ const Staff = (() => {
     }
     $('gen-type').value = chosenType();
     const kind = (TYPES[$('gen-type').value] || {}).type;
-    $('gen-count-label').textContent = kind === 'mcq-set' ? 'How many sets' : kind === 'challenge' ? 'How many challenges' : 'How many';
+    $('gen-count-label').textContent = kind === 'mcq-set' ? 'How many sets' : kind === 'challenge' ? 'How many challenges'
+      : kind === 'mcq' ? `How many batches of ${MCQ_BATCH}` : 'How many';
     // A stand-alone multiple-choice question needs no case study.
     $('gen-case-field').hidden = mode() === 'photo' || kind === 'mcq';
     showType();
@@ -394,8 +400,9 @@ const Staff = (() => {
     const rows = costs.filter(e => e.type === key);
     if (rows.length >= MIN_ATTEMPTS) {
       const usd = rows.reduce((t, e) => t + e.usd, 0);
-      const added = rows.filter(e => e.added).length;
-      return { perAttempt: usd / rows.length, perAdded: added ? usd / added : null, attempts: rows.length, added, rough: false };
+      const added = rows.reduce((t, e) => t + Number(e.added || 0), 0);        // a batch can add several
+      const tried = rows.reduce((t, e) => t + (e.batch ? (e.size || 1) : 1), 0);
+      return { perAttempt: usd / rows.length, perAdded: added ? usd / added : null, attempts: tried, added, rough: false };
     }
     return { perAttempt: COST_DEFAULTS[key.slice(3)], perAdded: null, attempts: 0, added: 0, rough: true };
   }
@@ -406,7 +413,9 @@ const Staff = (() => {
     const n = Number(f.elements['gen-count'].value) || 1;
     const chosen = TYPES[$('gen-type').value];
     const what = { short: 'question', challenge: 'design challenge', mcq: 'question', 'mcq-set': 'set' };
-    const attempts = `${n} attempt${n === 1 ? '' : 's'}`;
+    const batches = chosen && chosen.type === 'mcq';
+    const attempts = batches ? `${n} batch${n === 1 ? '' : 'es'} of ${MCQ_BATCH} questions`
+      : `${n} attempt${n === 1 ? '' : 's'}`;
     let main, detail;
     if (chosen) {
       const c = costFor(`${chosen.level}-${chosen.type}`);
@@ -416,7 +425,7 @@ const Staff = (() => {
       if (!c.rough) {
         detail = c.perAdded != null
           ? `On average ${money(c.perAdded)} per ${what[chosen.type]} that passes review (${c.added} of the last ` +
-            `${c.attempts} passed): rejected drafts still cost money.`
+            `${c.attempts}${batches ? ' questions' : ''} passed): rejected drafts still cost money.`
           : `None of the last ${c.attempts} attempts of this type passed review yet; rejected drafts still cost money.`;
       }
     } else {   // Any: the generator picks the type, so give the range
@@ -529,7 +538,10 @@ const Staff = (() => {
       }
       await dispatch('generate.yml', payload, extra);
       showProgress(5, 'Waiting for GitHub to start the job…');
-      watchGenerate(since, payload.count);
+      const n = payload.count, type = payload.question_type;
+      watchGenerate(since, n, type === 'mcq' ? `${n * MCQ_BATCH} stand-alone questions`
+        : type === 'mcq-set' ? plural(n, 'set') : type === 'challenge' ? plural(n, 'design challenge')
+        : plural(n, 'question'));
     } catch (e) {
       endProgress();
       status('gen-msg', e.message, 'bad');
@@ -557,7 +569,7 @@ const Staff = (() => {
     const run = store.get(GEN_RUN_KEY);          // a Generate request still running when the page was last open
     if (enabled() && run && run.since && Date.now() - run.since < WATCH_LIMIT) {
       showProgress(5, 'Checking on your request…');
-      watchGenerate(run.since, run.count || 1);
+      watchGenerate(run.since, run.count || 1, run.what);
     }
     $('reviewer-name').value = store.get(NAME_KEY) || '';
     $('gen-name').value = store.get(NAME_KEY) || '';

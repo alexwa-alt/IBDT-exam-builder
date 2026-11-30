@@ -22,6 +22,19 @@ $structure
   "…shown in Figure 1"). Items in a set are independent: the answer to one doesn't give away another.
 - Use the 2027 syllabus terms exactly as the statements word them.
 
+### 2a. Why drafts are sent back (avoid these; the reviewer rejects them)
+- **Recall dressed up in a context**: the stem summarises the case study and then asks a textbook question, or
+  names the concept itself ("…produced by rotational moulding. What is rotational moulding?"). Make the student
+  use the case study's facts, data or figure to choose.
+- **The stem gives the answer away**: a word in the stem matches or defines the correct option ("extrudes" with
+  "Material extrusion"; describing a first-class lever and asking which class it is).
+- **A distractor the stem already rules out** (the stem says "additive" and an option is a subtractive process;
+  an option that is an outcome when the stem asks for a stage), or one that is obviously wrong.
+- **An item that doesn't test the statement it cites** (a pure calculation citing a design-for-manufacture
+  statement; a final clause tacked on that the options don't test).
+- **Statements in a combination item that the stimulus doesn't support.**
+- **Careless numbers**: a distractor that is a rounding of the answer, or a truncated value.
+
 ### 3. Syllabus statements ($level_name)
 Every item lists the statement ids it assesses, e.g. `[A1.1.3]`. Valid ids for this question:
 

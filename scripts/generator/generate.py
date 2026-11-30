@@ -50,7 +50,8 @@ import convert  # noqa: E402
 import costs  # noqa: E402
 import coverage  # noqa: E402
 import extra_checks  # noqa: E402
-from schema import ChallengeDraft, Draft, MCQDraft, Review  # noqa: E402
+import notes  # noqa: E402
+from schema import BatchReview, ChallengeDraft, Draft, MCQBatch, MCQDraft, Review  # noqa: E402
 
 PROMPTS = HERE / "prompts"
 
@@ -106,6 +107,49 @@ def validate(q, syl, cts, cov, cfg, files=None, target=None):
         except Exception as e:  # noqa: BLE001
             errors.append(f"the question could not be drawn (check markup): {' '.join(str(e).split())[:200]}")
     return errors
+
+
+# ------------------------------------------------------------------ specimen pages
+SPECIMEN_INTRO = {
+    "SL-1": "The attached PDF is the IB specimen SL Paper 1 and its markscheme: copy its style.",
+    "HL-1": "The attached PDF is the IB specimen HL Paper 1 and its markscheme: copy its style.",
+    "SL-2": "The attached PDF is the IB specimen SL Paper 2 and its markscheme: copy its style.",
+    "HL-2": "The attached PDF is questions 1-7 of the IB specimen HL Paper 2 and their markscheme: copy their style.",
+    "HL-challenge": "The attached PDF is the design challenge (questions 8-10) of the IB specimen HL Paper 2 and its "
+                    "markscheme: copy its style.",
+}
+
+
+def specimen_key(level, paper, kind):
+    """Which specimen pages suit this question: 'SL-1', 'HL-1', 'SL-2', 'HL-2' or 'HL-challenge'."""
+    if kind == "challenge":
+        return "HL-challenge"
+    return f"{level}-{paper}"
+
+
+def page_numbers(ranges):
+    """'27-47, 66-75' -> [27, 28, …, 47, 66, …, 75] (1 = first page)."""
+    pages = []
+    for part in str(ranges).replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        lo, _, hi = part.partition("-")
+        pages += list(range(int(lo), int(hi or lo) + 1))
+    return pages
+
+
+def extract_pages(src, ranges, dest):
+    """Save just those pages of the PDF src to dest (pages beyond the end of the file are skipped)."""
+    import pymupdf
+    with pymupdf.open(str(src)) as doc, pymupdf.open() as out:
+        for n in page_numbers(ranges):
+            if 1 <= n <= doc.page_count:
+                out.insert_pdf(doc, from_page=n - 1, to_page=n - 1)
+        if not out.page_count:
+            raise ValueError(f"no pages {ranges} in the specimen file")
+        out.save(str(dest), garbage=3, deflate=True)
+    return dest
 
 
 # ------------------------------------------------------------------ prompts
@@ -297,6 +341,8 @@ def writer_prompt(target, cs, bank, cov, syl, exemplars, photo=None):
     if cov["feedback"]:
         feedback = ("REVIEWERS REJECTED THESE EARLIER DRAFTS; AVOID THE SAME PROBLEMS\n" +
                     "\n".join(f"- {f}" for f in cov["feedback"][-15:]))
+    recent = notes.block(cov.get("review_notes"), target)        # the AI reviewer's recent objections
+    feedback = "\n\n".join(x for x in (feedback, recent) if x)
     if photo:
         figures = ("The attached photograph will be printed as Figure 1, after your first paragraph (code adds it; "
                    "do not add a figure block). Write its caption in figure_caption, and refer to Figure 1 by "
@@ -372,7 +418,7 @@ def reviewer_prompt(q, target, syl, photo=False):
             paper_name=f"{'Higher' if hl else 'Standard'} Level Paper 1 (multiple choice)", n_items=target["marks"],
             difficulty=target["difficulty"], statement_ids=", ".join(target["statements"]),
             statements=statements_block(target["statements"], syl) + extra, rules=rules_text(target, syl),
-            level_check=level_check, draft=convert.to_yaml(q))
+            level_check=level_check, draft=convert.to_yaml(q), output=SINGLE_REVIEW_OUTPUT)
     if target.get("kind") == "challenge":
         paper_name = "Higher Level Paper 2, the 30-mark design challenge (questions 8-10)"
         structure = ("Three questions worth 6, 6 and 18 marks: product analysis (Analyse, strengths and weaknesses "
@@ -410,11 +456,128 @@ def fix_prompt(base, q, problems, fixes=None):
 
 
 # ------------------------------------------------------------------ one question
+SINGLE_REVIEW_OUTPUT = ("Return JSON: passed (true only if the draft could go to students after, at most, small "
+                        "wording edits), problems (each a specific problem, naming the item), fixes (each a specific "
+                        "change that would solve a problem).")
+
+
+# ------------------------------------------------------------------ a batch of stand-alone MCQs
+def batch_writer_prompt(target, bank, cov, syl, photo=None):
+    """One call writes target['batch'] stand-alone questions: the single-question prompt plus batch instructions."""
+    n = target["batch"]
+    single = dict(target, marks=1)
+    base = writer_prompt(single, None, bank, cov, syl, "", photo)
+    return base + (
+        f"\n\nBATCH\nWrite {n} DIFFERENT stand-alone questions in one reply, in `questions`: each one complete as "
+        "described above (its own title, its own short context or none, exactly one item with an empty label, its "
+        f"own source_note). Between them, assess these statements, about one per question: "
+        f"{', '.join(target['statements'])}. Vary the contexts, the kind of item (definition in context, data or "
+        "calculation, combination of statements I, II, III) and the position of the correct answer across the batch.")
+
+
+def batch_fix_prompt(base, items):
+    """items: [(question dict, [problems or errors], [fixes])]. Asks for the corrected questions, same order."""
+    text = [base, "", f"THESE {len(items)} QUESTION(S) FROM YOUR BATCH NEED FIXING. Return exactly {len(items)} "
+                      "corrected question(s) in `questions`, in this order. Keep what is good."]
+    for k, (q, problems, fixes) in enumerate(items, 1):
+        text += ["", f"--- QUESTION {k} (as YAML) ---", convert.to_yaml(q), "PROBLEMS"] + [f"- {x}" for x in problems]
+        if fixes:
+            text += ["SUGGESTED FIXES"] + [f"- {x}" for x in fixes]
+    return "\n".join(text)
+
+
+def batch_review_prompt(qs, target, syl):
+    single = dict(target, marks=1)
+    drafts = "\n".join(f"--- QUESTION {k} ---\n{convert.to_yaml(q)}" for k, q in enumerate(qs, 1))
+    output = (f"There are {len(qs)} separate stand-alone questions above, numbered 1 to {len(qs)}. Judge each one on "
+              "its own. Return JSON: reviews, one per question, each with number, passed (true only if that question "
+              "could go to students after, at most, small wording edits), problems (specific, naming the question) "
+              "and fixes.")
+    hl = target.get("level") == "HL"
+    return Template((PROMPTS / "reviewer_mcq.md").read_text(encoding="utf-8")).substitute(
+        paper_name=f"{'Higher' if hl else 'Standard'} Level Paper 1 (multiple choice)", n_items=1,
+        difficulty=target["difficulty"], statement_ids=", ".join(target["statements"]),
+        statements=statements_block(target["statements"], syl), rules=rules_text(single, syl),
+        level_check=("Each question genuinely assesses HL-only content; no old-syllabus terms." if hl else
+                     "No HL content and no old-syllabus terms."),
+        draft=drafts, output=output)
+
+
+def write_mcq_batch(gem, target, bank, cov, syl, cts, cfg, attachments, log, photo=None, batch_id=None):
+    """Write target['batch'] stand-alone MCQs in one call, check and review them together, and keep the ones that
+    pass: a rejected question is revised (once) or dropped without sinking the others.
+    Returns ([question dicts that passed], result text)."""
+    if callable(attachments):
+        attachments = attachments(target.get("level", "SL"), 1, "mcq")
+    single = dict(target, marks=1)
+    base = batch_writer_prompt(target, bank, cov, syl, photo)
+    seen = ["The attached image is the product photograph (Figure 1).", photo["upload"]] if photo else []
+    files = {convert.PHOTO_FILE: photo["path"]} if photo else None
+    used = set(cov["ids"])
+
+    def convert_all(drafts):
+        out = []
+        for d in drafts:
+            qid = convert.unique_id(d.title, used)
+            used.add(qid)
+            q = convert.to_question(d, qid, target=single, case_study=None, model=gem.model, photo=photo)
+            if batch_id:
+                q["source"]["batch"] = batch_id
+            out.append(q)
+        return out
+
+    def room(needed):
+        return gem.has_budget(needed) if hasattr(gem, "has_budget") else True
+
+    def check(qs):
+        good, bad = [], []
+        for q in qs:
+            errors = validate(q, syl, cts, cov, cfg, files)
+            (bad if errors else good).append((q, errors))
+        log["steps"].append({"step": "check", "errors": {q["id"]: e for q, e in bad}})
+        return [q for q, _ in good], bad
+
+    if not room(2):
+        return [], "no Gemini calls left"
+    drafts = gem.ask(attachments + seen + [base], MCQBatch).questions[:target["batch"]]
+    valid, bad = check(convert_all(drafts))
+    for _ in range(cfg["repair_attempts"]):
+        if not bad or not room(2):
+            break
+        fixed = gem.ask([batch_fix_prompt(base, [(q, e, []) for q, e in bad])], MCQBatch).questions[:len(bad)]
+        more, bad = check(convert_all(fixed))
+        valid += more
+    accepted, to_review = [], valid
+    for round_ in range(2):
+        if not to_review or not room(1):
+            break
+        review = gem.ask(seen + [batch_review_prompt(to_review, target, syl)], BatchReview, temperature=0.2)
+        by_number = {r.number: r for r in review.reviews}
+        log["steps"].append({"step": "batch_review", "reviews": [
+            {"id": q["id"], **({"passed": by_number[k].passed, "problems": by_number[k].problems,
+                                "fixes": by_number[k].fixes} if k in by_number else {"passed": False,
+                                                                                       "problems": ["not reviewed"]})}
+            for k, q in enumerate(to_review, 1)]})
+        failed = []
+        for k, q in enumerate(to_review, 1):
+            r = by_number.get(k)
+            if r and r.passed:
+                accepted.append(q)
+            elif r:
+                failed.append((q, r.problems, r.fixes))
+        if round_ == 1 or not failed or not room(2):
+            break
+        revised = gem.ask([batch_fix_prompt(base, failed)], MCQBatch).questions[:len(failed)]
+        to_review, _still_bad = check(convert_all(revised))
+    n = target["batch"]
+    return accepted, f"{len(accepted)} of {n} passed"
+
+
 def write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments, log, photo=None):
     """photo: {"path", "upload" (sent to Gemini), "sha256", "note", "credit"} for a question based on a photo.
     attachments: the specimen PDFs for the first writer call (a list), or a function level -> that list."""
     if callable(attachments):
-        attachments = attachments(target.get("level", "SL"), target.get("paper", 2))
+        attachments = attachments(target.get("level", "SL"), target.get("paper", 2), target.get("kind", "short"))
     schema = (MCQDraft if target.get("kind") in coverage.MCQ_KINDS else
               ChallengeDraft if target.get("kind") == "challenge" else Draft)
     base = writer_prompt(target, cs, bank, cov, syl, exemplars, photo)
@@ -597,30 +760,27 @@ def main():
     prices = [cfg.get("price_per_million"), cfg.get("backup_price_per_million")]
     specimens = {}
 
-    def attachments(level, paper=2):
-        """The specimen PDFs for this level and paper, uploaded to Gemini the first time they are needed."""
-        if (level, paper) in specimens:
-            return specimens[(level, paper)]
-        if paper == 1:
-            key, intro = ("specimen_paper1", "The attached PDF holds all the IB specimen papers (first assessment "
-                          f"2027) and their markschemes: copy the style of {level} Paper 1 (multiple choice).")
-        else:
-            key, intro = (("specimen_hl_paper2", "The attached PDF holds the IB specimen HL Papers 1 and 2 and their "
-                           "markschemes: copy the style of HL Paper 2.") if level == "HL" else
-                          ("specimen_sl_paper2", "The attached PDFs are the IB specimen SL Paper 2 and its markscheme: "
-                           "copy their style."))
+    def attachments(level, paper=2, kind="short"):
+        """The specimen pages for this kind of question, uploaded to Gemini the first time they are needed."""
+        key = specimen_key(level, paper, kind)
+        if key in specimens:
+            return specimens[key]
         files = []
-        if drive:
-            for i, fid in enumerate(cfg["drive"].get(key) or []):
-                try:
-                    files.append(gem.upload(drive.download(fid, work / f"{key}_{i}.pdf")))
-                except QuotaError:   # no point writing questions without credit
-                    raise
-                except Exception as e:  # noqa: BLE001 - the prompt still works without the specimen
-                    say(f"::warning::Specimen part {i + 1} ({level}) could not be attached ({type(e).__name__}); "
-                        "share it with the robot account.")
-        specimens[(level, paper)] = [intro] + files if files else []
-        return specimens[(level, paper)]
+        ranges = (cfg["drive"].get("specimen_pages") or {}).get(key)
+        if drive and cfg["drive"].get("specimen_file") and ranges:
+            try:
+                full = work / "specimen_full.pdf"
+                if not full.exists():
+                    drive.download(cfg["drive"]["specimen_file"], full)
+                part = extract_pages(full, ranges, work / f"specimen_{key}.pdf")
+                files.append(gem.upload(part))
+            except QuotaError:   # no point writing questions without credit
+                raise
+            except Exception as e:  # noqa: BLE001 - the prompt still works without the specimen
+                say(f"::warning::The specimen pages for {key} could not be attached ({type(e).__name__}); "
+                    "check specimen_file and specimen_pages in generator.yaml.")
+        specimens[key] = [SPECIMEN_INTRO[key]] + files if files else []
+        return specimens[key]
     if photo:
         try:
             photo["upload"] = gem.upload(photo["path"], "image/jpeg")
@@ -636,6 +796,12 @@ def main():
             exemplars.append(p.read_text(encoding="utf-8"))
     exemplars = "\n---\n".join(exemplars)
 
+    review_notes = {}
+    if drive and not args.dry_run:
+        try:
+            review_notes = drive.read_json(cfg["drive"]["log_folder"], notes.FILE) or {}
+        except Exception:  # noqa: BLE001 - the writer works without them
+            review_notes = {}
     rng = random.Random(args.seed)
     run = {"started": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
            "requested_by": requested_by, "model": cfg["model"], "questions": []}
@@ -644,6 +810,7 @@ def main():
     added, stopped = [], False
     for n in range(count):
         cov = coverage.coverage(bank, syl)
+        cov["review_notes"] = review_notes
         if not gem.has_budget(2):
             say("Not enough Gemini calls left in this run to write and review another question; stopping.")
             summary("- Stopped: this run's Gemini call limit was reached.")
@@ -662,7 +829,8 @@ def main():
             summary(f"- Could not start: {e}")
             break
         what = {"challenge": "HL design challenge",
-                "mcq": f"{target['level']} Paper 1 multiple-choice question",
+                "mcq": (f"{target['level']} Paper 1 batch of {target['batch']} stand-alone multiple-choice questions"
+                        if target.get("batch") else f"{target['level']} Paper 1 multiple-choice question"),
                 "mcq-set": f"{target['level']} Paper 1 set of {target['marks']} multiple-choice questions"}.get(
             target["kind"], f"{target['level']} {target['marks']}-mark")
         label = f"{what}, difficulty {target['difficulty']}, {', '.join(target['statements'])}"
@@ -675,12 +843,20 @@ def main():
                "steps": []}
         cost_before, calls_before = gem.cost(prices), gem.calls
 
+        call_log_before = len(getattr(gem, "call_log", []))
+
         def note_cost():
-            """This question's own Gemini cost and calls, for the website's cost estimates (costs.py)."""
+            """This question's own Gemini cost, calls and tokens per call (cached and thinking included)."""
             log["cost_usd"] = round(gem.cost(prices) - cost_before, 4)
             log["calls"] = gem.calls - calls_before
+            log["tokens_per_call"] = list(getattr(gem, "call_log", [])[call_log_before:])
         try:
-            q, result = write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments, log, photo)
+            if target.get("batch"):
+                qs, result = write_mcq_batch(gem, target, bank, cov, syl, cts, cfg, attachments, log, photo,
+                                             batch_id=f"{datetime.datetime.now():%Y%m%d%H%M%S}-{n + 1}")
+            else:
+                q, result = write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments, log, photo)
+                qs = [q] if q else []
             note_cost()
         except QuotaError as e:
             note_cost()
@@ -698,10 +874,15 @@ def main():
             run["questions"].append(log)
             continue
         log["result"] = result
-        if q:
+        if target.get("batch"):
+            log["ids"] = [q["id"] for q in qs]
+        for q in qs:
             text = convert.to_yaml(q)
-            log["id"] = q["id"]
-            log["question"] = text
+            if not target.get("batch"):
+                log["id"] = q["id"]
+                log["question"] = text
+            else:
+                log.setdefault("questions", []).append(text)
             files = {"question.yaml": text.encode("utf-8")}
             if photo:
                 files[convert.PHOTO_FILE] = photo["path"].read_bytes()
@@ -716,7 +897,7 @@ def main():
             added.append(q["id"])
             say(f"  added {q['id']} ({result})")
             summary(f"- Added `{q['id']}`: {label}")
-        else:
+        if not qs:
             say(f"  not added: {result}")
             summary(f"- Not added ({result}): {label}")
         run["questions"].append(log)
@@ -725,6 +906,7 @@ def main():
     run["gemini_calls"], run["gemini_requests"], run["tokens"] = gem.calls, gem.attempts, gem.tokens
     run["input_tokens"], run["output_tokens"], run["estimated_cost_usd"] = gem.input_tokens, gem.output_tokens, \
         round(cost, 3)
+    run["cached_tokens"], run["thinking_tokens"] = getattr(gem, "cached_tokens", 0), getattr(gem, "thinking_tokens", 0)
     run["key_used"], run["model_used"] = gem.key_name, gem.model
     run["added"] = added
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
@@ -745,6 +927,11 @@ def main():
                 drive.write_json(cfg["drive"]["log_folder"], costs.FILE, costs.update(old, run["questions"]))
             except Exception as e:  # noqa: BLE001 - estimates are a nicety; never fail the run for them
                 say(f"::warning::Could not update {costs.FILE} in Drive ({type(e).__name__}).")
+        if any(notes.problems_in(q) for q in run["questions"]):
+            try:   # the reviewer's objections, shown to the writer next time (no question text)
+                drive.write_json(cfg["drive"]["log_folder"], notes.FILE, notes.update(review_notes, run["questions"]))
+            except Exception as e:  # noqa: BLE001
+                say(f"::warning::Could not update {notes.FILE} in Drive ({type(e).__name__}).")
     say(f"Done: {len(added)} added; {gem.calls} answered Gemini calls ({gem.attempts} requests including "
         f"refusals and retries), {gem.input_tokens} input + {gem.output_tokens} output tokens, about ${cost:.2f}.")
     where = f"{args.out}/log_{stamp}.json" if args.dry_run else f"Drive {cfg['drive']['log_folder']}/{stamp}.json"
