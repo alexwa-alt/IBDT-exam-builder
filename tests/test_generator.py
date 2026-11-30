@@ -894,3 +894,26 @@ def test_retopic_saves_each_batch_and_shows_progress(capsys):
     assert all(c["suits_topics"] == ["A3.2", "B2.1"] for c in items)
     out = capsys.readouterr().out
     assert "asking about case studies 1–4 of 6" in out and "5–6 of 6" in out
+
+
+def test_retopic_matches_loose_references_or_reply_order():
+    import catalogue
+    from schema import TopicsReply
+    items = [{"reference": "26M.2.SL.TZ1.6", "text": "t"}, {"reference": "25N.2.SL.TZ0.5", "text": "t"}]
+
+    def gem_with(refs):
+        class Gem:
+            calls = 0
+
+            def ask(self, contents, schema):
+                return TopicsReply.model_validate({"items": [{"reference": r, "suits_topics": ["B4.1"]}
+                                                             for r in refs]})
+        return Gem()
+    catalogue.retopic(gem_with(["26m 2 SL TZ1 6 (Hippo Roller)", "25N.2.SL.TZ0.5"]), items, lambda x: None, "t")
+    assert [c["suits_topics"] for c in items] == [["B4.1"], ["B4.1"]]
+    for c in items:
+        c["suits_topics"] = ["A1.1"]
+    catalogue.retopic(gem_with(["Case 1", "Case 2"]), items, lambda x: None, "t")      # same count: by order
+    assert [c["suits_topics"] for c in items] == [["B4.1"], ["B4.1"]]
+    with pytest.raises(SystemExit, match="No case study was re-tagged"):
+        catalogue.retopic(gem_with(["Case 1"]), items, lambda x: None, "t")
