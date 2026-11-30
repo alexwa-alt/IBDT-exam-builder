@@ -163,8 +163,10 @@ leaves the browser, so the public Actions page shows only scrambled text.
 1. **Gemini key.** At <https://aistudio.google.com/apikey> create an API key. Add it as repository secret
    `GEMINI_API_KEY` (the paid key). Optionally add a second, free-tier key (from another project) as
    `GEMINI_API_KEY2`. Requests from the staff site and runs started by hand use the paid key first and switch to
-   the free key when it runs out of credit or hits its daily quota. The nightly run does the opposite: it tries
-   the free key first and moves to the paid key if the free one is busy or out of quota.
+   the free key when it runs out of credit or hits its daily quota. **The nightly (scheduled) run never uses the
+   paid key**: it isn't given that secret, and it runs with `--free-only`. It uses the free key alone, tries
+   the older Flash model if Google says the free model is busy, and stops if the free quota runs out. Only
+   runs started by staff (the website's Generate button, or Run workflow) can spend money. Without `GEMINI_API_KEY2` the nightly run writes nothing.
 2. **Drive folders.** In the bank folder create two folders, `reference` and `generation-log`. Give the robot
    (service) account **Contributor** on `questions`, `reference` and `generation-log` (it already has Viewer on the
    bank). Share with it as **Viewer**: the past-paper PDF *Case Study style questions - from past syllabus* and the
