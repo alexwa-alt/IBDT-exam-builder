@@ -11,6 +11,9 @@ const Staff = (() => {
   const PENDING_KEY = 'dt-reviews-pending-v1';   // decisions not yet sent
   const SENT_KEY = 'dt-reviews-sent-v1';         // decisions sent, waiting for the site to rebuild
   const NAME_KEY = 'dt-reviewer-name';
+  const GEN_RUN_KEY = 'dt-generate-run';         // the Generate request being watched: {since, count}
+  const MINUTES_PER_QUESTION = 5;                // rough time Gemini takes per question (writing + checks + review)
+  const WATCH_LIMIT = 40 * 60 * 1000;            // stop watching after 40 minutes (the job's own limit is 45)
   const LABEL = { reviewed: 'Approve', published: 'Publish', rejected: 'Reject', draft: 'Back to draft' };
   const INPUT_LIMIT = 65000;          // GitHub: 65,535 characters across all of a run's inputs
   const PHOTO_MAX_BYTES = 45000;      // JPEG size that, encrypted and in base64, leaves room for the request
@@ -85,6 +88,92 @@ const Staff = (() => {
       if (Date.now() < stop) setTimeout(tick, 15000);
     };
     setTimeout(tick, 5000);
+  }
+
+  // ---------------------------------------------------------------- Generate progress bar
+  // GitHub reports the run's stage (queued, setting up, writing, updating the site) but not how many questions are
+  // done, so the writing stage is estimated from the time taken against MINUTES_PER_QUESTION per question.
+  let genWatching = false;
+
+  function showProgress(value, text) {
+    $('gen-submit').hidden = true;
+    $('gen-progress').hidden = false;
+    $('gen-bar').value = Math.max($('gen-bar').value, Math.round(value));   // never goes backwards
+    $('gen-progress-text').textContent = text;
+  }
+
+  function endProgress() {
+    $('gen-progress').hidden = true;
+    $('gen-submit').hidden = false;
+    $('gen-bar').value = 0;
+    store.set(GEN_RUN_KEY, null);
+    genWatching = false;
+  }
+
+  async function github(path) {
+    const r = await fetch(`https://api.github.com/repos/${cfg.repo}/${path}`,
+      { headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json' } });
+    return r.ok ? r.json() : null;
+  }
+
+  const started = step => step && step.started_at && step.status !== 'queued' && step.status !== 'pending';
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  function watchGenerate(since, count) {
+    if (genWatching) return;
+    genWatching = true;
+    store.set(GEN_RUN_KEY, { since, count });
+    const expected = count * MINUTES_PER_QUESTION * 60000;
+    const tick = async () => {
+      try {
+        const runs = await github('actions/workflows/generate.yml/runs?event=workflow_dispatch&per_page=5');
+        const run = runs && runs.workflow_runs.find(x => new Date(x.created_at).getTime() >= since - 60000);
+        if (run && run.status === 'completed') return finishGenerate(run.conclusion);
+        if (!run || run.status !== 'in_progress') {
+          showProgress(5, 'Waiting for GitHub to start the job…');
+        } else {
+          const jobs = await github(`actions/runs/${run.id}/jobs`);
+          const steps = (jobs && jobs.jobs && jobs.jobs[0] && jobs.jobs[0].steps) || [];
+          const write = steps.find(x => /^Write questions/.test(x.name));
+          const rebuild = steps.find(x => /^Rebuild the site/.test(x.name));
+          if (started(rebuild)) {
+            showProgress(95, 'Starting the site update…');
+          } else if (write && write.status === 'completed') {
+            showProgress(92, 'Finishing…');
+          } else if (started(write)) {
+            const done = (Date.now() - new Date(write.started_at).getTime()) / expected;
+            const left = Math.ceil((expected - (Date.now() - new Date(write.started_at).getTime())) / 60000);
+            showProgress(10 + 80 * Math.min(done, 0.97), `Writing ${plural(count, 'question')} with Gemini… ` +
+              (left > 0 ? `about ${plural(left, 'minute')} left.` : 'taking a little longer than usual.'));
+          } else {
+            showProgress(10, 'Setting up…');
+          }
+        }
+      } catch (e) { /* network blip: try again */ }
+      if (Date.now() < since + WATCH_LIMIT) {
+        setTimeout(tick, 15000);
+      } else {
+        endProgress();
+        status('gen-msg', 'Still not finished after 40 minutes. New drafts will appear on the site if it finishes; ' +
+          'ask the site administrator if they don\'t.', 'bad');
+      }
+    };
+    setTimeout(tick, 3000);
+  }
+
+  function finishGenerate(conclusion) {
+    if (conclusion === 'success') {
+      showProgress(100, 'Finished.');
+      setTimeout(() => {
+        endProgress();
+        status('gen-msg', 'Finished. New drafts appear after the site rebuilds (about 5 minutes): reload then, and ' +
+          'tick "Draft" under Status.', 'good');
+      }, 1500);
+    } else {
+      endProgress();
+      status('gen-msg', 'The job stopped with a problem. Try again later, or ask the site administrator to check ' +
+        'the Generate questions run.', 'bad');
+    }
   }
 
   function status(id, text, kind, url) {
@@ -426,9 +515,9 @@ const Staff = (() => {
       command_terms: fixed ? null : (ticked('gen-term').join(',') || null),
       case_study: isPhoto ? null : (f.elements['gen-case'].value.trim() || null),
     };
-    const btn = $('gen-submit');
-    btn.disabled = true;
-    status('gen-msg', 'Starting…');
+    if (genWatching) return;          // one request at a time (the button is hidden while one runs)
+    status('gen-msg', '');
+    showProgress(2, 'Sending the request…');
     const since = Date.now();
     try {
       const extra = {};
@@ -439,12 +528,12 @@ const Staff = (() => {
         extra.photo = await Vault.sealBytes(bytes);
       }
       await dispatch('generate.yml', payload, extra);
-      status('gen-msg', 'Started. Gemini usually takes 2–5 minutes per question.');
-      watch('generate.yml', since, (t, k, u) => status('gen-msg', t, k, u),
-        'Finished. New drafts appear after the site rebuilds (about 5 minutes): reload then, and tick "Draft" under Status.');
+      showProgress(5, 'Waiting for GitHub to start the job…');
+      watchGenerate(since, payload.count);
     } catch (e) {
+      endProgress();
       status('gen-msg', e.message, 'bad');
-    } finally { btn.disabled = false; }
+    }
   }
 
   // ---------------------------------------------------------------- start
@@ -465,6 +554,11 @@ const Staff = (() => {
     try { costs = Vault.has('costs.json') ? ((await Vault.json('costs.json')).entries || []) : []; } catch (e) { costs = []; }
     try { thb = Vault.has('settings.json') ? Number((await Vault.json('settings.json')).usd_to_thb) || 0 : 0; } catch (e) { thb = 0; }
     if (enabled()) { buildPickers(); showCost(); }
+    const run = store.get(GEN_RUN_KEY);          // a Generate request still running when the page was last open
+    if (enabled() && run && run.since && Date.now() - run.since < WATCH_LIMIT) {
+      showProgress(5, 'Checking on your request…');
+      watchGenerate(run.since, run.count || 1);
+    }
     $('reviewer-name').value = store.get(NAME_KEY) || '';
     $('gen-name').value = store.get(NAME_KEY) || '';
     renderTray();

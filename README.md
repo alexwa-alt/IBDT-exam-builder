@@ -156,7 +156,9 @@ Paper 1 questions are shown the full specimen file and told which Paper 1 to cop
 questions are also checked for the usual giveaways: the correct option much longer than the others, "all of the
 above", or the same letter being the answer too often in a set. The number beside each term and statement is how many questions in
 the bank already use it. Anything left blank is chosen to fill the bank's biggest gaps; when no command terms are
-chosen, Gemini is nudged towards the terms the bank uses least. Questions appear about 10 minutes later.
+chosen, Gemini is nudged towards the terms the bank uses least. While the job runs, the Generate button becomes a progress bar (waiting, setting up, writing with an estimate of the
+time left at about 5 minutes per question, updating the site); it carries on if the dialog is closed or the page
+reloaded. Questions appear about 10 minutes later.
 
 **Cost estimate.** Above the Generate button the dialog shows what the request should cost, in US dollars with Thai
 baht in brackets, e.g. "about $1.27 (฿42) for 3 attempts", and, once there is enough history, the average cost per
