@@ -693,6 +693,9 @@ def main():
     ap.add_argument("--product-note", help="with --photo: what the teacher knows about the product")
     ap.add_argument("--photo-credit", help="with --photo: printed under the figure, e.g. 'Photo: A. Teacher'")
     ap.add_argument("--request", help="encrypted request from the staff site")
+    ap.add_argument("--scheduled", action="store_true",
+                    help="a scheduled (nightly) run: the daily limit max_per_day applies (runs started by staff "
+                         "are not limited; the paid key has its own spending limit)")
     ap.add_argument("--free-only", action="store_true",
                     help="use only the free Gemini key (GEMINI_API_KEY2), never the paid one (scheduled runs)")
     ap.add_argument("--source", help="local copy of the bank folder (default: download from Drive)")
@@ -815,9 +818,9 @@ def main():
             say("Not enough Gemini calls left in this run to write and review another question; stopping.")
             summary("- Stopped: this run's Gemini call limit was reached.")
             break
-        if cov["today"] >= cfg["max_per_day"]:
-            say(f"Daily limit of {cfg['max_per_day']} AI questions reached; stopping.")
-            summary(f"- Stopped: the daily limit of {cfg['max_per_day']} AI questions was reached.")
+        if args.scheduled and cov["today"] >= cfg["max_per_day"]:     # nightly runs only
+            say(f"Daily limit of {cfg['max_per_day']} questions from scheduled runs reached; stopping.")
+            summary(f"- Stopped: the daily limit of {cfg['max_per_day']} questions from scheduled runs was reached.")
             break
         try:
             target = coverage.choose_target(cov, syl, cfg, rng, args.marks, args.difficulty, args.statements,
@@ -877,6 +880,8 @@ def main():
         if target.get("batch"):
             log["ids"] = [q["id"] for q in qs]
         for q in qs:
+            if args.scheduled:
+                q["source"]["scheduled"] = True      # counts towards the nightly daily limit (coverage.py)
             text = convert.to_yaml(q)
             if not target.get("batch"):
                 log["id"] = q["id"]

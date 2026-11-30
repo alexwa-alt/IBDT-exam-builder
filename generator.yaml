@@ -27,7 +27,10 @@ request_timeout_s: 600
 
 # Limits, so a runaway run (or a button pressed many times) cannot use up the Gemini quota.
 max_per_run: 5            # questions per run
-max_per_day: 8            # AI questions added to the bank per day (a batch of stand-alone MCQs counts as one)
+# Daily limit for the nightly (scheduled) run only: questions it may add per day (a batch of stand-alone MCQs
+# counts as one). Runs started by staff are not limited here; the paid key's spending limit in Google AI Studio
+# caps what they can cost.
+max_per_day: 8
 mcq_batch: 5             # stand-alone multiple-choice questions are written this many at a time (cheaper per question)
 max_calls_per_question: 6 # answered calls: writer + repairs + reviewer + revision (refusals/retries don't count)
 repair_attempts: 2        # times Gemini may fix checker errors before the draft is thrown away

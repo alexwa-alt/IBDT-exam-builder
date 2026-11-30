@@ -61,10 +61,10 @@ def coverage(bank, syl):
            "today": 0, "feedback": [], "levels": Counter(), "kinds": Counter(), "hl_marks": Counter(),
            "hl_short": 0, "paper_marks": Counter(), "kind_marks": Counter()}
     today = datetime.date.today().isoformat()
-    today_runs = set()          # a batch of stand-alone MCQs counts once towards the daily cap
+    today_runs = set()          # scheduled questions written today; a batch of stand-alone MCQs counts once
     for q in bank:
         src = q.get("source") or {}
-        if src.get("generated_on") == today:
+        if src.get("generated_on") == today and src.get("scheduled"):   # only nightly runs are limited
             today_runs.add(src.get("batch") or q.get("id"))
             cov["today"] = len(today_runs)
         if q.get("status") == "rejected":

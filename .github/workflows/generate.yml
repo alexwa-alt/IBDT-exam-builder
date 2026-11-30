@@ -95,7 +95,7 @@ jobs:
           [ -n "$CASE_STUDY" ] && args+=(--case-study "$CASE_STUDY")
           [ -n "$COMMAND_TERMS" ] && args+=(--command-terms "$COMMAND_TERMS")
           [ -n "$REQUEST" ] && args+=(--request "$REQUEST")
-          [ "$FREE_ONLY" = "true" ] && args+=(--free-only)
+          [ "$FREE_ONLY" = "true" ] && args+=(--free-only --scheduled)   # nightly: free key, daily limit
           python scripts/generator/generate.py "${args[@]}"
 
       # Runs after nightly runs too: GitHub often starts scheduled runs hours late (after the 02:17 build), so

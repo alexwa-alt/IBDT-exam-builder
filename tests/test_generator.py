@@ -1029,7 +1029,7 @@ def test_scheduled_runs_get_no_paid_key():
     step = next(s for s in wf["jobs"]["generate"]["steps"] if s.get("id") == "gen")
     assert step["env"]["GEMINI_API_KEY"] == "${{ github.event_name != 'schedule' && secrets.GEMINI_API_KEY || '' }}"
     assert step["env"]["FREE_ONLY"] == "${{ github.event_name == 'schedule' }}"
-    assert '[ "$FREE_ONLY" = "true" ] && args+=(--free-only)' in step["run"]
+    assert '[ "$FREE_ONLY" = "true" ] && args+=(--free-only --scheduled)' in step["run"]
 
 
 # ---------------------------------------------------------------- Paper 1 (multiple choice)
@@ -1330,8 +1330,10 @@ def test_batch_costs_and_daily_cap():
     e = costs.entry({"target": t, "cost_usd": 0.27, "ids": ["a", "b", "c"]})
     assert (e["type"], e["size"], e["added"], e["batch"]) == ("SL-mcq", 5, 3, True)
     today = datetime.date.today().isoformat()
-    bank = [dict(question(qid=f"q{i}"), source={"generated_on": today, "batch": "b1"}) for i in range(5)]
-    bank.append(dict(question(qid="solo"), source={"generated_on": today}))
+    bank = [dict(question(qid=f"q{i}"), source={"generated_on": today, "batch": "b1", "scheduled": True})
+            for i in range(5)]
+    bank.append(dict(question(qid="solo"), source={"generated_on": today, "scheduled": True}))
+    bank.append(dict(question(qid="staff"), source={"generated_on": today}))      # staff-started: not counted
     assert coverage.coverage(bank, SYL)["today"] == 2          # the batch of 5 counts once
 
 
@@ -1348,3 +1350,77 @@ def test_reviewer_notes_reach_the_writer():
     assert "RECENTLY SENT BACK" in w and "Item b is recall" in w
     assert "Why drafts are sent back" in w                                     # the standing list of objections
     assert "RECENTLY SENT BACK" not in generate.writer_prompt(dict(target, level="SL"), None, [], c, P1_SYL, "")
+
+
+
+def _run_main_on_full_day(tmp_path, monkeypatch, extra_args):
+    """generate.main on a bank already holding 8 scheduled questions from today; returns the Gemini requests made."""
+    import types as pytypes
+    import gemini
+    today = datetime.date.today().isoformat()
+    for i in range(8):
+        d = tmp_path / "src" / "questions" / f"night-{i}"
+        d.mkdir(parents=True)
+        q = dict(question(qid=f"night-{i}"))
+        q["source"] = {"type": "original", "generated_on": today, "scheduled": True}
+        (d / "question.yaml").write_text(convert.to_yaml(q))
+    cat = tmp_path / "cat.json"
+    cat.write_text(json.dumps([{"reference": "R1", "product": "p", "text": "t", "suits_topics": ["A1.1"]}]))
+    asked = []
+
+    class Client:
+        def __init__(self, key):
+            self.models = pytypes.SimpleNamespace(generate_content=lambda **k: asked.append(k) or (_ for _ in ()).throw(
+                RuntimeError("stop here")))
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: Client(key))
+    monkeypatch.setattr(generate, "load_syllabus", lambda source: (SYL, CTS))
+    monkeypatch.setenv("GEMINI_API_KEY", "main")
+    monkeypatch.setenv("GEMINI_API_KEY2", "free")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.setattr(sys, "argv", ["generate.py", "--dry-run", "--source", str(tmp_path / "src"), "--catalogue",
+                                      str(cat), "--out", str(tmp_path / "out"), "--count", "1", "--level", "SL",
+                                      "--kind", "short"] + extra_args)
+    generate.main()
+    return asked
+
+
+def test_daily_limit_stops_scheduled_runs(tmp_path, monkeypatch, capsys):
+    assert _run_main_on_full_day(tmp_path, monkeypatch, ["--scheduled", "--free-only"]) == []
+    assert "Daily limit of 8 questions from scheduled runs reached" in capsys.readouterr().out
+
+
+def test_daily_limit_does_not_apply_to_staff_runs(tmp_path, monkeypatch, capsys):
+    assert _run_main_on_full_day(tmp_path, monkeypatch, []) != []          # it went on to ask Gemini
+    assert "Daily limit" not in capsys.readouterr().out
+
+
+def test_scheduled_questions_are_marked(tmp_path, monkeypatch):
+    import types as pytypes
+    import gemini
+    (tmp_path / "src" / "questions").mkdir(parents=True)
+    cat = tmp_path / "cat.json"
+    cat.write_text(json.dumps([{"reference": "R1", "product": "p", "text": "t", "suits_topics": ["A1.1"]}]))
+    draft = json.loads((ROOT / "tests" / "fixtures" / "good_draft.json").read_text())
+
+    class Client:
+        def __init__(self, key):
+            self.models = pytypes.SimpleNamespace(generate_content=self.generate)
+
+        def generate(self, model, contents, config):
+            schema = config.response_schema
+            data = draft if schema.__name__ == "Draft" else {"passed": True, "problems": [], "fixes": []}
+            usage = pytypes.SimpleNamespace(total_token_count=1, prompt_token_count=1, candidates_token_count=1,
+                                            thoughts_token_count=0, cached_content_token_count=0)
+            return pytypes.SimpleNamespace(parsed=schema.model_validate(data), usage_metadata=usage)
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: Client(key))
+    monkeypatch.setattr(generate, "load_syllabus", lambda source: (SYL, CTS))
+    monkeypatch.setenv("GEMINI_API_KEY2", "free")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.setattr(sys, "argv", ["generate.py", "--dry-run", "--source", str(tmp_path / "src"), "--catalogue",
+                                      str(cat), "--out", str(tmp_path / "out"), "--count", "1", "--level", "SL",
+                                      "--kind", "short", "--marks", "6", "--scheduled", "--free-only"])
+    generate.main()
+    saved = list((tmp_path / "out").glob("*/question.yaml"))
+    assert len(saved) == 1 and yaml.safe_load(saved[0].read_text())["source"]["scheduled"] is True
