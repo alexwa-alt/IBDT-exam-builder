@@ -812,6 +812,11 @@ def load_photo(path, work):
     return out
 
 
+# --test-mix: one of each question type, at each level it exists for.
+TEST_MIX = [("SL", "short"), ("HL", "short"), ("HL", "challenge"), ("SL", "mcq"), ("HL", "mcq"),
+            ("SL", "mcq-set"), ("HL", "mcq-set")]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--count", type=int, default=1)
@@ -836,6 +841,10 @@ def main():
     ap.add_argument("--engine", choices=["gemini", "claude"], default="gemini",
                     help="claude: write with Claude (generator.yaml 'claude:' settings, key ANTHROPIC_API_KEY); "
                          "only the hand-started 'Generate questions with Claude' workflow uses it")
+    ap.add_argument("--test-mix", action="store_true",
+                    help="write one question of every type at both levels (SL and HL short, HL design challenge, SL "
+                         "and HL stand-alone MCQs, SL and HL MCQ sets), to compare them; ignores --count, --level, "
+                         "--kind and --marks")
     ap.add_argument("--specimen-as-text", action="store_true",
                     help="with --engine claude: send the specimen pages as plain text instead of a PDF (far fewer "
                          "tokens, but no diagrams)")
@@ -865,6 +874,9 @@ def main():
     if isinstance(args.command_terms, str):
         args.command_terms = [s.strip() for s in args.command_terms.replace(" ", ",").split(",") if s.strip()]
     count = max(1, min(int(args.count), cfg["max_per_run"]))
+    mix = TEST_MIX if args.test_mix else None
+    if mix:
+        count, args.marks = len(mix), None
     photo = None
     if args.photo:
         try:
@@ -989,7 +1001,8 @@ def main():
             break
         try:
             target = coverage.choose_target(cov, syl, cfg, rng, args.marks, args.difficulty, args.statements,
-                                            args.command_terms, terms_ok, level=args.level, kind=args.kind)
+                                            args.command_terms, terms_ok, level=mix[n][0] if mix else args.level,
+                                            kind=mix[n][1] if mix else args.kind)
             cs = None if photo or target["kind"] == "mcq" else coverage.choose_case_study(
                 catalogue, target, cov, cfg["max_questions_per_case_study"], rng, args.case_study)
         except ValueError as e:
