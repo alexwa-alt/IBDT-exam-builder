@@ -34,7 +34,7 @@ def out_of_credit(e):
 
 class Claude:
     def __init__(self, model, max_output_tokens=64000, max_calls=50, effort="high", timeout_s=900,
-                 fallbacks="default", revision_effort=None, cache_ttl="1h"):
+                 fallbacks="default", revision_effort=None, cache_ttl="5m"):
         key = os.environ.get(KEY_VAR, "").strip()
         if not key:
             raise SystemExit(f"{KEY_VAR} is not set. Add your Claude API key as a secret of the GitHub environment "
@@ -42,6 +42,12 @@ class Claude:
         self.model, self.effort, self.fallbacks = model, effort, fallbacks
         self.revision_effort = revision_effort or effort   # repairs and revisions ("light" calls)
         self.cache_ttl = cache_ttl                         # "5m" or "1h": how long Anthropic keeps the specimen
+        # Caching only pays when the same specimen is sent again with the same answer structure (schema): the
+        # cache is keyed on everything before the specimen, and that includes the schema. Storing costs more than
+        # sending (1.25 x input for 5m, 2 x for 1h), so a specimen is cached from its second use in a run, or from
+        # its first when generate.py knows the run repeats one type (cache_from_first_use).
+        self.cache_from_first_use = False
+        self._uses = {}
         self.max_output_tokens, self.timeout_s = max_output_tokens, timeout_s
         self.max_calls, self.calls, self.attempts = max_calls, 0, 0
         self.tokens = self.input_tokens = self.output_tokens = 0
@@ -93,9 +99,15 @@ class Claude:
                                                                      "data": data}}
         return dict(self._files[item.path])
 
-    def _content(self, contents):
+    def _content(self, contents, schema=None):
         blocks = [self._block(c) for c in contents]
         files = [i for i, c in enumerate(contents) if isinstance(c, Upload)]
+        if files:
+            key = (contents[files[-1]].path, getattr(schema, "__name__", ""))
+            used = self._uses.get(key, 0)
+            self._uses[key] = used + 1
+            if not used and not self.cache_from_first_use:
+                return blocks          # first use, and no sign it will be reused: caching would only cost more
         if files:   # cache everything up to and including the last file (the specimen pages / photo)
             blocks[files[-1]]["cache_control"] = {"type": "ephemeral", **({"ttl": self.cache_ttl}
                                                                          if self.cache_ttl else {})}
@@ -110,7 +122,7 @@ class Claude:
         if self.attempts >= 4 * self.max_calls:
             raise QuotaError(f"made {self.attempts} Claude requests without enough answers; stopping")
         request = {"model": self.model, "max_tokens": self.max_output_tokens,
-                   "messages": [{"role": "user", "content": self._content(contents)}],
+                   "messages": [{"role": "user", "content": self._content(contents, schema)}],
                    "output_config": {"effort": self.revision_effort if light else self.effort},
                    "output_format": schema}
         if self.fallbacks:

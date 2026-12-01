@@ -918,7 +918,9 @@ def main():
         gem = Claude(ccfg.get("model", "claude-opus-5-5"), ccfg.get("max_output_tokens", 64000), max_calls=max_calls,
                      effort=ccfg.get("effort", "high"), timeout_s=ccfg.get("request_timeout_s", 900),
                      fallbacks=ccfg.get("fallbacks", "default"), revision_effort=ccfg.get("revision_effort"),
-                     cache_ttl=ccfg.get("cache_ttl", "1h"))
+                     cache_ttl=ccfg.get("cache_ttl", "5m"))
+        # Every question in the run is the same type (and so the same specimen and schema): cache from the start.
+        gem.cache_from_first_use = count > 1 and bool(args.level and args.kind) and not args.test_mix
         prices = [ccfg.get("price_per_million")]
     else:
         gem = Gemini(cfg["model"], cfg["temperature"], cfg["max_output_tokens"],

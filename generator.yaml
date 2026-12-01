@@ -40,15 +40,17 @@ claude:
   # If Claude's safety checks wrongly decline a request, re-run it on another Claude model ("default" = Anthropic
   # chooses). Leave blank to turn this off: the question then just fails.
   fallbacks: default
-  # How long Anthropic keeps the specimen pages after a request: 5m or 1h. With 1h they are stored once per run
-  # (storing costs 2 x input once; each later read costs a tenth of input).
-  cache_ttl: 1h
+  # Prompt caching: the specimen is cached only when it will be sent again with the same kind of question (a
+  # specimen cached for one kind can't be reused by another). How long Anthropic keeps it after each use: 5m or 1h.
+  # Storing costs 1.25 x input for 5m and 2 x for 1h; each reuse costs a tenth. 5m suits runs of one type, where
+  # questions follow each other within a few minutes.
+  cache_ttl: 5m
   # true: send the specimen pages as plain text instead of the PDF. About a fifth of the tokens, but Claude loses
   # the diagrams and layout. Try it on one run first (the workflow has a tick box for it).
   specimen_as_text: false
   # US dollars per million tokens (https://platform.claude.com/docs/en/about-claude/pricing), for the run summary.
   # cached_input: specimen pages Claude has seen earlier in the run; cache_write: the first time they are sent.
-  price_per_million: {input: 4.0, output: 20.0, cached_input: 0.2, cache_write: 8.0}   # cache_write: 2 x input for 1h, 1.25 x for 5m
+  price_per_million: {input: 4.0, output: 20.0, cached_input: 0.2, cache_write: 5.0}   # cache_write: 1.25 x input for 5m (8.0 for 1h)
 
 # Limits, so a runaway run (or a button pressed many times) cannot use up the Gemini quota.
 max_per_run: 5            # questions per run
