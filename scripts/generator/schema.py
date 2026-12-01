@@ -81,7 +81,15 @@ class MCQItem(BaseModel):
     options: list[str] = Field(description="Exactly four options, in order A, B, C, D, without the letters")
     answer: Literal["A", "B", "C", "D"]
     syllabus: list[str]
-    explanation: str = Field(description="For teachers: why the answer is right and why each distractor is wrong")
+    explanation: str = Field(description="For teachers: why the answer is right and why each distractor is wrong. "
+                                         "Name options by their words, never by letter (code may reorder them)")
+    # Self-checks: not printed, but writing them makes the writer face the reviewer's commonest objections.
+    case_study_fact: str = Field(description="The fact, number or row of the case study (or context) that a student "
+                                             "must use to choose the answer. Empty only for a stand-alone item with "
+                                             "no context")
+    distractor_reasons: list[str] = Field(description="For each wrong option, in order: the specific misconception "
+                                                      "or calculation slip that would lead a student to choose it")
+    key_defence: str = Field(description="Why no other option can be argued to be correct, even by a strong student")
 
 
 class MCQDraft(BaseModel):
@@ -102,16 +110,43 @@ class MCQBatch(BaseModel):
     questions: list[MCQDraft]
 
 
+MAJOR = ("MAJOR problems only: ones that make the question wrong, unfair, answerable without the skill it "
+         "claims to test, or not fit to give students")
+MINOR = "Minor problems: polish that would improve it but would not stop a teacher using it"
+
+
 class Review(BaseModel):
-    passed: bool = Field(description="True only if the draft could go to students after small wording edits")
-    problems: list[str]
+    passed: bool = Field(description="True if there are no major problems (minor ones are fine)")
+    problems: list[str] = Field(description=MAJOR)
+    minor_problems: list[str] = Field(default_factory=list, description=MINOR)
     fixes: list[str]
+
+
+class SetReviewItem(BaseModel):
+    label: str = Field(description="The item's label: a, b, c…")
+    problems: list[str] = Field(description=MAJOR + ", in this item")
+    minor_problems: list[str] = Field(default_factory=list, description=MINOR)
+    fixes: list[str]
+
+
+class SetReview(BaseModel):
+    """A Paper 1 set, reviewed item by item, so one weak item need not sink the others."""
+    set_problems: list[str] = Field(description="MAJOR problems with the case study or the set as a whole (e.g. the "
+                                                "stimulus is wrong, or items give each other away); empty if none")
+    set_fixes: list[str]
+    items: list[SetReviewItem] = Field(description="One entry per item, in order")
+
+
+class MCQItems(BaseModel):
+    """Replacement items for a Paper 1 set."""
+    items: list[MCQItem]
 
 
 class BatchReviewItem(BaseModel):
     number: int = Field(description="The question's number in the batch (1, 2, 3, …)")
-    passed: bool = Field(description="True only if this question could go to students after small wording edits")
-    problems: list[str]
+    passed: bool = Field(description="True if this question has no major problems (minor ones are fine)")
+    problems: list[str] = Field(description=MAJOR)
+    minor_problems: list[str] = Field(default_factory=list, description=MINOR)
     fixes: list[str]
 
 

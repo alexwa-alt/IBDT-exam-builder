@@ -112,7 +112,7 @@ class FakeGemini:
     def __init__(self, replies):
         self.replies, self.calls = list(replies), 0
 
-    def ask(self, contents, schema, temperature=None):
+    def ask(self, contents, schema, temperature=None, **kw):
         self.calls += 1
         r = self.replies.pop(0)
         return schema.model_validate(r)
@@ -227,7 +227,7 @@ def test_out_of_credit_is_recognised():
 
 
 class CreditGoneGemini(FakeGemini):
-    def ask(self, contents, schema, temperature=None):
+    def ask(self, contents, schema, temperature=None, **kw):
         import gemini
         raise gemini.QuotaError(gemini.CREDIT_MSG)
 
@@ -246,9 +246,9 @@ def test_specimen_attached_to_first_writer_call_only():
     yes = {"passed": True, "problems": [], "fixes": []}
 
     class Recording(FakeGemini):
-        def ask(self, contents, schema, temperature=None):
+        def ask(self, contents, schema, temperature=None, **kw):
             self.seen = getattr(self, "seen", []) + [contents]
-            return super().ask(contents, schema, temperature)
+            return super().ask(contents, schema, temperature, **kw)
 
     gem = Recording([bad, good_d, no, good_d, yes])   # writer, repair, review, revision, review
     q, result = generate.write_one(gem, TARGET, None, [], cov(), SYL, CTS, CFG, "", ["SPECIMEN"], {"steps": []})
@@ -525,9 +525,9 @@ def test_photo_sent_with_first_draft_and_every_review(tmp_path):
     yes = {"passed": True, "problems": [], "fixes": []}
 
     class Recording(FakeGemini):
-        def ask(self, contents, schema, temperature=None):
+        def ask(self, contents, schema, temperature=None, **kw):
             self.seen = getattr(self, "seen", []) + [contents]
-            return super().ask(contents, schema, temperature)
+            return super().ask(contents, schema, temperature, **kw)
 
     gem = Recording([_photo_draft(), no, _photo_draft(), yes])   # writer, review, revision, review
     q, result = generate.write_one(gem, TARGET, None, [], cov(), SYL, CTS, CFG, "", ["SPECIMEN"], {"steps": []},
@@ -762,9 +762,9 @@ def test_challenge_loop_uses_challenge_schema_and_hl_specimen():
     seen = []
 
     class Gem(FakeGemini):
-        def ask(self, contents, schema, temperature=None):
+        def ask(self, contents, schema, temperature=None, **kw):
             seen.append((schema.__name__, contents[0] if contents else None))
-            return super().ask(contents, schema, temperature)
+            return super().ask(contents, schema, temperature, **kw)
     gem = Gem([to_challenge_draft(challenge_yaml()), {"passed": True, "problems": [], "fixes": []}])
     target = {"level": "HL", "kind": "challenge", "marks": 30, "difficulty": 2, "statements": ["B2.1.1"]}
     q, result = generate.write_one(gem, target, None, [], cov(), HL_SYL, HL_CTS, CFG, "",
@@ -1097,6 +1097,14 @@ def test_extra_checks_catch_mcq_giveaways(change, message):
     assert any(message in e for e in extra_checks.check(q)), extra_checks.check(q)
 
 
+def set_review(bad=None, set_problems=()):
+    """A SetReview reply for the 5-item fixture set. bad: {label: [major problems]}."""
+    bad = bad or {}
+    return {"set_problems": list(set_problems), "set_fixes": [], "items": [
+        {"label": lab, "problems": bad.get(lab, []), "minor_problems": [], "fixes": ["fix it"] if lab in bad else []}
+        for lab in "abcde"]}
+
+
 def to_mcq_draft(q):
     stim = [{"kind": "text", "text": b["text"]} if "text" in b else
             {"kind": "note", "text": b["note"]} if "note" in b else
@@ -1105,7 +1113,8 @@ def to_mcq_draft(q):
     return {"title": q["title"], "difficulty": q["difficulty"], "source_note": "Fictional.", "stimulus": stim,
             "items": [{"label": it["label"], "stem": it["stem"], "statements": it.get("statements") or [],
                        "options": it["options"], "answer": it["answer"], "syllabus": it["syllabus"],
-                       "explanation": it["explanation"]} for it in q["items"]]}
+                       "explanation": it["explanation"], "case_study_fact": "Table 1", "distractor_reasons":
+                       ["slip", "slip", "slip"], "key_defence": "only one fits"} for it in q["items"]]}
 
 
 def test_mcq_draft_converts_and_passes():
@@ -1151,14 +1160,14 @@ def test_mcq_prompts_and_loop():
     seen = []
 
     class Gem(FakeGemini):
-        def ask(self, contents, schema, temperature=None):
+        def ask(self, contents, schema, temperature=None, **kw):
             seen.append((schema.__name__, contents[0] if contents else None))
-            return super().ask(contents, schema, temperature)
-    gem = Gem([to_mcq_draft(mcq_yaml()), {"passed": True, "problems": [], "fixes": []}])
+            return super().ask(contents, schema, temperature, **kw)
+    gem = Gem([to_mcq_draft(mcq_yaml()), set_review()])
     q, result = generate.write_one(gem, dict(target, level="SL"), None, [], cov(), P1_SYL, HL_CTS, CFG, "",
                                    lambda level, paper=2, kind="short": [f"specimen {level} P{paper}"], {"steps": []})
     assert result == "passed" and q["type"] == "multiple-choice"
-    assert seen[0] == ("MCQDraft", "specimen SL P1") and seen[1][0] == "Review"
+    assert seen[0] == ("MCQDraft", "specimen SL P1") and seen[1][0] == "SetReview"
 
 
 def test_options_from_request_paper_1(monkeypatch):
@@ -1263,8 +1272,8 @@ def test_each_kind_of_question_has_its_specimen_pages():
     assert all(len(generate.page_numbers(r)) < 40 for r in pages.values())     # never the whole 144-page file
 
 
-def test_sets_prefer_five_or_six_questions():
-    assert 3 not in coverage.MCQ_SET_SIZES and set(coverage.MCQ_SET_SIZES) <= {5, 6, 9}
+def test_sets_are_four_or_five_questions():
+    assert set(coverage.MCQ_SET_SIZES) <= {4, 5}
 
 
 def test_cached_and_thinking_tokens_are_logged_and_priced(monkeypatch):
@@ -1424,3 +1433,108 @@ def test_scheduled_questions_are_marked(tmp_path, monkeypatch):
     generate.main()
     saved = list((tmp_path / "out").glob("*/question.yaml"))
     assert len(saved) == 1 and yaml.safe_load(saved[0].read_text())["source"]["scheduled"] is True
+
+
+# ------------------------------------------------------------------ item-by-item set review, cues, light calls
+SET_TARGET = {"level": "SL", "kind": "mcq-set", "paper": 1, "marks": 5, "difficulty": 2, "statements": ["A2.1.1"]}
+
+
+def run_set(replies, cfg=None):
+    seen = []
+
+    class Gem(FakeGemini):
+        def ask(self, contents, schema, temperature=None, **kw):
+            seen.append((schema.__name__, kw.get("light", False)))
+            return super().ask(contents, schema, temperature, **kw)
+    gem = Gem(replies)
+    log = {"steps": []}
+    q, result = generate.write_one(gem, SET_TARGET, None, [], cov(), P1_SYL, HL_CTS, cfg or CFG, "", [], log)
+    return q, result, seen, log
+
+
+def test_set_rewrites_one_item_and_drops_a_hopeless_one():
+    draft = to_mcq_draft(mcq_yaml())
+    new_b = dict(draft["items"][1], stem="Using Table 1, which bottle holds the most water per gram of plastic?")
+    hopeless = ["wrong key", "recall", "cue"]                     # 3 major problems: dropped, not rewritten
+    q, result, seen, log = run_set([draft, set_review({"b": ["weak distractor"], "d": hopeless}),
+                                    {"items": [new_b]}, set_review()])
+    assert result == "passed (4 of 5 items kept)" and q["marks"] == 4
+    assert [it["label"] for it in q["items"]] == ["a", "b", "c", "d"]
+    assert q["items"][1]["stem"].startswith("Using Table 1, which bottle")
+    assert seen == [("MCQDraft", False), ("SetReview", False), ("MCQItems", True), ("SetReview", False)]
+    import notes
+    assert "Item (d): wrong key" in notes.problems_in(log)
+
+
+def test_set_keeps_passing_items_without_another_review_when_only_dropping():
+    q, result, seen, _ = run_set([to_mcq_draft(mcq_yaml()), set_review({"e": ["a", "b", "c"]})])
+    assert result == "passed (4 of 5 items kept)" and len(seen) == 2
+
+
+def test_set_fails_when_too_few_items_pass():
+    bad = {lab: ["x", "y", "z"] for lab in "abc"}
+    q, result, seen, _ = run_set([to_mcq_draft(mcq_yaml()), set_review(bad)])
+    assert q is None and "2 of 5 items passed" in result and len(seen) == 2
+
+
+def test_set_problems_mean_one_full_revision():
+    draft = to_mcq_draft(mcq_yaml())
+    q, result, seen, _ = run_set([draft, set_review(set_problems=["the table contradicts the text"]), draft,
+                                  set_review()])
+    assert result == "passed" and seen[2] == ("MCQDraft", True)
+
+
+def test_minor_problems_alone_pass_and_hopeless_drafts_are_not_revised():
+    good_d = json.loads((ROOT / "tests" / "fixtures" / "good_draft.json").read_text())
+    q, result, gem = run_fake([good_d, {"passed": False, "problems": [], "minor_problems": ["polish"], "fixes": []}])
+    assert result == "passed"
+    q, result, gem = run_fake([good_d, {"passed": False, "problems": list("abcdef"), "fixes": []}])
+    assert q is None and "too many problems" in result and gem.calls == 2
+
+
+def test_answers_are_spread_and_numbers_ordered():
+    items = [{"label": k, "stem": "s?", "options": ["w", "x", "y", "z"], "answer": "D", "explanation": "z fits"}
+             for k in "abcd"]
+    items.append({"label": "e", "stem": "s?", "options": ["12 N", "3 N", "7.5 N", "40 N"], "answer": "C",
+                  "explanation": "7.5 N is the moment divided by the distance"})
+    items.append({"label": "f", "stem": "s?", "options": ["w", "x", "y", "z"], "answer": "D",
+                  "explanation": "B is wrong because it ignores friction"})
+    convert.balance_answers(items, "seed")
+    assert items[4]["options"] == ["3 N", "7.5 N", "12 N", "40 N"] and items[4]["answer"] == "B"
+    assert items[5]["answer"] == "D" and items[5]["options"] == ["w", "x", "y", "z"]     # names letters: left alone
+    assert all(it["options"]["ABCD".index(it["answer"])] in ("z", "7.5 N") for it in items)
+    letters = [it["answer"] for it in items]
+    assert max(letters.count(x) for x in "ABCD") <= 2
+
+
+def test_cue_checks():
+    item = {"label": "", "stem": "Which fixing suits the wardrobe's removable shelves?", "explanation": "e",
+            "options": ["A housing joint glued in place", "A dowel joint glued in place",
+                        "A mortise and tenon joint", "Shelf pins, so shelves stay removable"], "answer": "D"}
+    errors = extra_checks.check_mcq({"items": [item]})
+    assert any("repeats the stem's wording" in e for e in errors)
+    item = dict(item, options=["Steel", "Pine", "Glass", "Aluminium alloy, because it resists corrosion outdoors"],
+                stem="Which material?", answer="D")
+    assert any("longest" in e or "much longer" in e for e in extra_checks.check_mcq({"items": [item]}))
+
+
+def test_gemini_light_calls_use_less_thinking(monkeypatch):
+    import types as pytypes
+    import gemini
+    from schema import Review
+    configs = []
+
+    class Client:
+        def __init__(self, key):
+            self.models = pytypes.SimpleNamespace(generate_content=self.generate)
+
+        def generate(self, model, contents, config):
+            configs.append(config)
+            usage = pytypes.SimpleNamespace(total_token_count=1, prompt_token_count=1, candidates_token_count=1)
+            return pytypes.SimpleNamespace(parsed=Review(passed=True, problems=[], fixes=[]), usage_metadata=usage)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setattr(gemini.Gemini, "_make_client", lambda self, key: Client(key))
+    gem = gemini.Gemini("pro", light_thinking_level="low")
+    gem.ask(["x"], Review)
+    gem.ask(["x"], Review, light=True)
+    assert configs[0].thinking_config is None and str(configs[1].thinking_config.thinking_level).endswith("LOW")

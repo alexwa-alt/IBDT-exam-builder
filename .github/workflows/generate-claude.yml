@@ -37,6 +37,10 @@ on:
       command_terms:
         description: 'Command terms, each used in at least one part, e.g. Explain,Evaluate (blank = Claude chooses)'
         required: false
+      specimen_as_text:
+        description: 'Send the specimen pages as plain text (much cheaper, but no diagrams)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -79,6 +83,7 @@ jobs:
           STATEMENTS: ${{ inputs.statements }}
           CASE_STUDY: ${{ inputs.case_study }}
           COMMAND_TERMS: ${{ inputs.command_terms }}
+          AS_TEXT: ${{ inputs.specimen_as_text }}
         run: |
           args=(--engine claude --count "$COUNT")
           [ -n "$LEVEL" ] && args+=(--level "$LEVEL")
@@ -88,6 +93,7 @@ jobs:
           [ -n "$STATEMENTS" ] && args+=(--statements "$STATEMENTS")
           [ -n "$CASE_STUDY" ] && args+=(--case-study "$CASE_STUDY")
           [ -n "$COMMAND_TERMS" ] && args+=(--command-terms "$COMMAND_TERMS")
+          [ "$AS_TEXT" = "true" ] && args+=(--specimen-as-text)
           python scripts/generator/generate.py "${args[@]}"
 
       - name: Rebuild the site now (whenever a question was added)

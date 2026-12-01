@@ -26,6 +26,12 @@ def clean(text):
     return "".join(out)
 
 
+def plain_text(text):
+    """Text without markup: '<i>F</i> &amp; G' -> 'F & G'."""
+    t = re.sub(r"<[^>]+>", "", str(text or ""))
+    return t.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+
+
 def plain_len(text):
     return len(re.sub(r"<[^>]+>|&\w+;", "x", text))
 
@@ -103,6 +109,76 @@ def convert_part(p, single=False):
     return part
 
 
+def mcq_item(it, label):
+    """One multiple-choice item (schema.MCQItem or a dict of its shape) as a question.yaml item. The writer's
+    self-check fields (case_study_fact, distractor_reasons, key_defence) are not printed, so they are left out."""
+    it = it if isinstance(it, dict) else it.model_dump()
+    item = {"label": label, "stem": clean(it["stem"])}
+    if it.get("statements"):
+        item["statements"] = [clean(x) for x in it["statements"]]
+    item.update({"options": [clean(o) for o in it["options"]], "answer": str(it["answer"]).strip().upper()[:1],
+                 "syllabus": [x.strip() for x in it["syllabus"]], "explanation": clean(it.get("explanation"))})
+    return item
+
+
+NUMBER = re.compile(r"^\s*[-−]?[$£€¥฿]?\s*\d[\d,]*(\.\d+)?")
+# An explanation that names options by letter ("B is wrong", "option C", "(D)") stops code reordering them.
+LETTER_REF = re.compile(r"\b(?:[Oo]ptions?|[Kk]ey|[Aa]nswer|[Dd]istractors?)\s*\(?[A-D]\b|\([A-D]\)|\b[B-D]\b"
+                        r"|\bA\s+(?:is|was|would|gives|confuses|uses|assumes|ignores|states)\b|\bA[:,]")
+
+
+def _number(o):
+    m = NUMBER.match(plain_text(o))
+    return float(m.group(0).replace(",", "").replace("−", "-").lstrip("$£€¥฿ ").replace(" ", "")) if m else None
+
+
+def balance_answers(items, seed=""):
+    """Reorder options so correct answers are spread across A-D, and put numerical options in order.
+
+    Writers put the answer in the same few places, and reviewers object; this needs no API call. An item is left
+    alone when its explanation names options by letter, or it is a combination item (I, II, III), whose options
+    keep their usual order. Numerical options are sorted (the rule for calculation items) rather than moved."""
+    import random
+    rng = random.Random(str(seed))
+    used = {x: 0 for x in "ABCD"}
+    movable = []
+    for it in items:
+        opts, answer = it.get("options") or [], it.get("answer", "")
+        fixed = (len(opts) != 4 or answer not in ("A", "B", "C", "D") or it.get("statements")
+                 or LETTER_REF.search(it.get("explanation") or ""))
+        numbers = [_number(o) for o in opts]
+        if not fixed and all(x is not None for x in numbers):
+            right = opts["ABCD".index(answer)]
+            order = sorted(range(4), key=lambda k: numbers[k])
+            it["options"] = [opts[k] for k in order]
+            it["answer"] = "ABCD"[it["options"].index(right)]
+            fixed = True
+        if fixed:
+            if it.get("answer") in used:
+                used[it["answer"]] += 1
+        else:
+            movable.append(it)
+    rng.shuffle(movable)
+    for it in movable:
+        low = min(used.values())
+        target = rng.choice([x for x in "ABCD" if used[x] == low])
+        k, j = "ABCD".index(it["answer"]), "ABCD".index(target)
+        opts = list(it["options"])
+        opts[k], opts[j] = opts[j], opts[k]
+        it["options"], it["answer"] = opts, target
+        used[target] += 1
+    return items
+
+
+def relabel_items(q, keep):
+    """q with only the items whose labels are in keep (in order), relabelled a, b, c… and answers rebalanced."""
+    items = [dict(it) for it in q["items"] if it["label"] in keep]
+    for k, it in enumerate(items):
+        it["label"] = chr(ord("a") + k) if len(items) > 1 else ""
+    q = dict(q, items=balance_answers(items, q["id"]), marks=len(items))
+    return q
+
+
 def to_question(draft, qid, *, target, case_study, model, photo=None):
     """draft: schema.Draft or schema.ChallengeDraft (or a dict of the same shape). Returns a dict in FORMAT.md
     order. A ChallengeDraft (it has "questions") becomes a design challenge: type design-challenge, level HL.
@@ -133,15 +209,8 @@ def to_question(draft, qid, *, target, case_study, model, photo=None):
         marks = sum(p["marks"] for b in questions for p in b["parts"])
     elif mcq:
         n = len(d["items"])
-        items = []
-        for k, it in enumerate(d["items"]):
-            item = {"label": "" if n == 1 else chr(ord("a") + k), "stem": clean(it["stem"])}
-            if it.get("statements"):
-                item["statements"] = [clean(x) for x in it["statements"]]
-            item.update({"options": [clean(o) for o in it["options"]],
-                         "answer": str(it["answer"]).strip().upper()[:1],
-                         "syllabus": [x.strip() for x in it["syllabus"]], "explanation": clean(it.get("explanation"))})
-            items.append(item)
+        items = [mcq_item(it, "" if n == 1 else chr(ord("a") + k)) for k, it in enumerate(d["items"])]
+        balance_answers(items, qid)
         marks = n
     else:
         parts = [convert_part(p) for p in d["parts"]]

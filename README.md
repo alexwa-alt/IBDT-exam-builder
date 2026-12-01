@@ -166,11 +166,25 @@ with the same settings** (showing its estimated cost) and **Change settings**.
 writing (`specimen_pages` in `generator.yaml`, cut from the full specimen file during the run) rather than all 144
 pages, which saves about $0.10 a question. Stand-alone Paper 1 questions are written **5 at a time**
 (`mcq_batch`): one call writes the batch and one call reviews it, and each question is kept or dropped on its own,
-so they cost about a quarter as much each. When it chooses the size of a Paper 1 set it prefers 5-6 questions (a
-set costs about the same whatever its size). The reviewer's recent objections are kept in Drive
+so they cost about a quarter as much each. When it chooses the size of a Paper 1 set it picks 4-5 questions
+(bigger sets were rejected far more often; a set costs about the same whatever its size; staff can still ask for
+up to 10). Repairs and revisions use less thinking than first drafts (`light_thinking_level`), because Gemini's
+thinking is billed as output and is most of its cost. The reviewer's recent objections are kept in Drive
 `generation-log/review_notes.json` and shown to the writer next time, with a standing list of the most common
 ones, so fewer drafts are rejected. Each run's private log records the tokens of every call, including the
 cached input (billed at `cached_input`, a 90% discount) and Gemini's thinking (billed as output).
+
+**How drafts are reviewed.** Before the reviewer (a paid call) sees a multiple-choice draft, code checks for the
+commonest giveaways for free: a correct option that is clearly the longest, or that repeats distinctive words from
+the stem that no wrong option uses. Code also moves options so the correct answers are spread across A–D and puts
+numerical options in order, so explanations name options by their words, not their letters. The writer fills in
+three self-checks for every item (the case-study fact a student must use, the misconception behind each wrong
+option, and why no other option can be argued); they are not printed. The reviewer sorts its problems into
+**major** (sends the draft back) and **minor** (fine to keep). A Paper 1 set is reviewed **item by item**: items with
+a major problem are rewritten on their own while the case study and good items stay, an item with 3 or more major
+problems (`mcq_drop_item_after_problems`) is dropped, and the set is kept if at least 3 items pass
+(`mcq_min_set_items`), relabelled a, b, c… A draft with 6 or more major problems (`abandon_after_problems`) is
+dropped rather than revised, since one revision rarely rescues it.
 
 **Cost estimate.** Above the Generate button the dialog shows what the request should cost, in US dollars with Thai
 baht in brackets, e.g. "about $1.27 (฿42) for 3 attempts", and, once there is enough history, the average cost per
@@ -243,9 +257,13 @@ run page lists what was added and roughly what it cost, and the site is rebuilt.
 **Reject** instead and nothing is spent.
 
 **Settings** are under `claude:` in `generator.yaml`: the model (`claude-opus-5-5`), `effort` (how hard Claude
-thinks: `low` … `max`; higher costs more), and prices for the cost estimate in the run summary. The specimen pages
-are marked for *prompt caching* (Anthropic keeps them for a few minutes, so the second and later requests in a run
-pay about a tenth of the normal price for them). If Claude's safety checks wrongly decline a request, it is re-run
+thinks: `low` … `max`; higher costs more), `revision_effort` (for repairs and revisions, `medium`: cheaper), and
+prices for the cost estimate in the run summary. The specimen pages go first in every request and are marked for
+*prompt caching*: Anthropic keeps them for an hour (`cache_ttl`), so they are stored once per run and every later
+request pays about a tenth of the normal price for them. Claude reads a PDF page as both text and a picture, so the
+specimen costs about four times as many tokens as with Gemini. Tick **Send the specimen pages as plain text** when
+you run the workflow (or set `specimen_as_text: true`) to send only its text: much cheaper, but Claude no longer
+sees the specimen's diagrams and layout, so compare a run each way before keeping it. If Claude's safety checks wrongly decline a request, it is re-run
 on another Claude model automatically (`fallbacks: default`); set `fallbacks:` blank to turn that off.
 
 ### Saving files as you (needed when the bank is in My Drive)

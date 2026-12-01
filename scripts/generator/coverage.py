@@ -15,7 +15,9 @@ HL_ONLY_TOPICS = ["A3.2", "A3.3", "A3.4", "A4.1", "B3.2", "B3.3", "B3.4", "B4.1"
 CHALLENGE_TOPICS = ["B2.1", "B1.1", "C3.1", "A2.1"]
 CHALLENGE_MARKS = 30
 # Paper 1 multiple-choice sets: sizes drawn from these (the specimens have sets of 3, 5, 6 and 9).
-MCQ_SET_SIZES = [5, 5, 5, 6, 6, 9]   # 5-6 preferred: a set costs about the same whatever its size (3 only on request)
+# 4-5 preferred: bigger sets were rejected far more often (one weak item used to sink the set), and a set costs
+# about the same whatever its size. Bigger sets (up to 10) can still be asked for.
+MCQ_SET_SIZES = [4, 5, 5, 5]
 MCQ_KINDS = ("mcq", "mcq-set")
 
 

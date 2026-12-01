@@ -46,12 +46,15 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
+import copy  # noqa: E402
+
 import convert  # noqa: E402
 import costs  # noqa: E402
 import coverage  # noqa: E402
 import extra_checks  # noqa: E402
 import notes  # noqa: E402
-from schema import BatchReview, ChallengeDraft, Draft, MCQBatch, MCQDraft, Review  # noqa: E402
+from schema import (BatchReview, ChallengeDraft, Draft, MCQBatch, MCQDraft, MCQItems, Review,  # noqa: E402
+                    SetReview)
 
 PROMPTS = HERE / "prompts"
 
@@ -149,6 +152,15 @@ def extract_pages(src, ranges, dest):
         if not out.page_count:
             raise ValueError(f"no pages {ranges} in the specimen file")
         out.save(str(dest), garbage=3, deflate=True)
+    return dest
+
+
+def pdf_text(src, dest):
+    """The text of PDF src saved to dest, page by page (for specimen_as_text)."""
+    import pymupdf
+    with pymupdf.open(str(src)) as doc:
+        text = "\n\n".join(f"[page {k}]\n{page.get_text()}" for k, page in enumerate(doc, 1))
+    Path(dest).write_text(text, encoding="utf-8")
     return dest
 
 
@@ -391,12 +403,11 @@ def mcq_writer_prompt(target, cs, bank, syl, photo, figures, images, avoid, feed
             "aimed at the 2027 syllabus")
     lo, hi = extra_checks.MCQ_WORDS["set" if n > 1 else "single"]
     labels = " labelled a, b, c… in order" if n > 1 else " with an empty label"
-    spread = (f" Spread the answers across A–D: no letter more than {-(-n // 2)} times." if n >= 3 else "")
     return Template((PROMPTS / "writer_mcq.md").read_text(encoding="utf-8")).substitute(
         paper_line=paper_line, task=task, difficulty=target["difficulty"], level_name=level_name(target),
         statements=statements_block(target["statements"], syl), case_study_block=block, figures_block=figures,
         images_line=images, rules=rules_text(target, syl), avoid_block=avoid, feedback_block=feedback,
-        n_items=n, labels=labels, spread=spread, min_words=lo, max_words=hi)
+        n_items=n, labels=labels, min_words=lo, max_words=hi)
 
 
 def reviewer_prompt(q, target, syl, photo=False):
@@ -418,7 +429,8 @@ def reviewer_prompt(q, target, syl, photo=False):
             paper_name=f"{'Higher' if hl else 'Standard'} Level Paper 1 (multiple choice)", n_items=target["marks"],
             difficulty=target["difficulty"], statement_ids=", ".join(target["statements"]),
             statements=statements_block(target["statements"], syl) + extra, rules=rules_text(target, syl),
-            level_check=level_check, draft=convert.to_yaml(q), output=SINGLE_REVIEW_OUTPUT)
+            level_check=level_check, draft=convert.to_yaml(q),
+            output=SET_REVIEW_OUTPUT if target.get("kind") == "mcq-set" else SINGLE_REVIEW_OUTPUT)
     if target.get("kind") == "challenge":
         paper_name = "Higher Level Paper 2, the 30-mark design challenge (questions 8-10)"
         structure = ("Three questions worth 6, 6 and 18 marks: product analysis (Analyse, strengths and weaknesses "
@@ -456,9 +468,34 @@ def fix_prompt(base, q, problems, fixes=None):
 
 
 # ------------------------------------------------------------------ one question
-SINGLE_REVIEW_OUTPUT = ("Return JSON: passed (true only if the draft could go to students after, at most, small "
-                        "wording edits), problems (each a specific problem, naming the item), fixes (each a specific "
-                        "change that would solve a problem).")
+SINGLE_REVIEW_OUTPUT = ("Return JSON: problems (MAJOR problems only, each specific and naming the item), "
+                        "minor_problems (polish that would not stop a teacher using it), fixes (each a specific change "
+                        "that would solve a major problem), and passed (true if there are no major problems).")
+SET_REVIEW_OUTPUT = ("Judge the set item by item, so that one weak item does not sink the others. Return JSON: "
+                     "set_problems (MAJOR problems with the case study or the set as a whole, such as wrong facts in "
+                     "the stimulus or items that give each other away; empty if none), set_fixes, and items: one entry "
+                     "per item, in order, each with label, problems (MAJOR problems with that item only), "
+                     "minor_problems and fixes.")
+
+
+def passed(review):
+    """A draft passes when the reviewer found no major problems; minor ones don't send it back."""
+    return not review.problems
+
+
+def item_fix_prompt(base, q, failing):
+    """failing: {label: SetReviewItem}. Asks for replacement items only; the case study and other items stay."""
+    labels = ", ".join(f"({lab})" for lab in failing)
+    text = [base, "", "YOUR SET (as YAML)", convert.to_yaml(q), "",
+            f"THE REVIEWER PASSED THE OTHER ITEMS. REWRITE ONLY ITEMS {labels}. Keep the case study exactly as it is: "
+            "each new item must be answerable from it as it stands, must not give away another item, and should "
+            f"assess the same statements. Return exactly {len(failing)} item(s) in `items`, in this order, each with "
+            "its label."]
+    for lab, r in failing.items():
+        text += ["", f"--- ITEM ({lab}) ---", "PROBLEMS"] + [f"- {x}" for x in r.problems]
+        if r.fixes:
+            text += ["SUGGESTED FIXES"] + [f"- {x}" for x in r.fixes]
+    return "\n".join(text)
 
 
 # ------------------------------------------------------------------ a batch of stand-alone MCQs
@@ -472,7 +509,7 @@ def batch_writer_prompt(target, bank, cov, syl, photo=None):
         "described above (its own title, its own short context or none, exactly one item with an empty label, its "
         f"own source_note). Between them, assess these statements, about one per question: "
         f"{', '.join(target['statements'])}. Vary the contexts, the kind of item (definition in context, data or "
-        "calculation, combination of statements I, II, III) and the position of the correct answer across the batch.")
+        "calculation, combination of statements I, II, III) across the batch.")
 
 
 def batch_fix_prompt(base, items):
@@ -544,7 +581,8 @@ def write_mcq_batch(gem, target, bank, cov, syl, cts, cfg, attachments, log, pho
     for _ in range(cfg["repair_attempts"]):
         if not bad or not room(2):
             break
-        fixed = gem.ask([batch_fix_prompt(base, [(q, e, []) for q, e in bad])], MCQBatch).questions[:len(bad)]
+        fixed = gem.ask([batch_fix_prompt(base, [(q, e, []) for q, e in bad])], MCQBatch,
+                        light=True).questions[:len(bad)]
         more, bad = check(convert_all(fixed))
         valid += more
     accepted, to_review = [], valid
@@ -554,20 +592,21 @@ def write_mcq_batch(gem, target, bank, cov, syl, cts, cfg, attachments, log, pho
         review = gem.ask(seen + [batch_review_prompt(to_review, target, syl)], BatchReview, temperature=0.2)
         by_number = {r.number: r for r in review.reviews}
         log["steps"].append({"step": "batch_review", "reviews": [
-            {"id": q["id"], **({"passed": by_number[k].passed, "problems": by_number[k].problems,
-                                "fixes": by_number[k].fixes} if k in by_number else {"passed": False,
-                                                                                       "problems": ["not reviewed"]})}
+            {"id": q["id"], **({"passed": passed(by_number[k]), "problems": by_number[k].problems,
+                                "minor_problems": by_number[k].minor_problems, "fixes": by_number[k].fixes}
+                               if k in by_number else {"passed": False, "problems": ["not reviewed"]})}
             for k, q in enumerate(to_review, 1)]})
         failed = []
+        drop_after = cfg.get("mcq_drop_item_after_problems") or 99
         for k, q in enumerate(to_review, 1):
             r = by_number.get(k)
-            if r and r.passed:
+            if r and passed(r):
                 accepted.append(q)
-            elif r:
+            elif r and len(r.problems) < drop_after:   # worth one revision; worse ones are dropped
                 failed.append((q, r.problems, r.fixes))
         if round_ == 1 or not failed or not room(2):
             break
-        revised = gem.ask([batch_fix_prompt(base, failed)], MCQBatch).questions[:len(failed)]
+        revised = gem.ask([batch_fix_prompt(base, failed)], MCQBatch, light=True).questions[:len(failed)]
         to_review, _still_bad = check(convert_all(revised))
     n = target["batch"]
     return accepted, f"{len(accepted)} of {n} passed"
@@ -599,11 +638,12 @@ def write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments,
 
     # The specimen PDFs go with the first writer call only: repairs and revisions already have the draft (in the
     # specimen style) to work from, and leaving the PDFs out makes those calls much cheaper.
+    # Repairs and revisions are lighter work than the first draft, so they use less thinking (cheaper).
     def draft_until_valid(prompt, first=False):
         if not room(2):
             log["steps"].append({"step": "budget", "note": "no calls left to write and review a draft"})
             return None
-        draft = gem.ask((attachments + seen if first else []) + [prompt], schema)
+        draft = gem.ask((attachments + seen if first else []) + [prompt], schema, light=not first)
         q = as_question(draft)
         for attempt in range(cfg["repair_attempts"] + 1):
             errors = validate(q, syl, cts, cov, cfg, files, target)
@@ -615,27 +655,122 @@ def write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments,
             if not room(2):           # a repair plus the review it would need
                 log["steps"].append({"step": "budget", "note": "stopped repairing: no calls left for a review"})
                 break
-            q = as_question(gem.ask([fix_prompt(base, q, errors)], schema))
+            q = as_question(gem.ask([fix_prompt(base, q, errors)], schema, light=True))
         log["last_draft"] = convert.to_yaml(q)
         return None
 
     q = draft_until_valid(base, first=True)
     if not q:
         return None, "failed the checks"
+    abandon = cfg.get("abandon_after_problems") or 99
+    if target.get("kind") == "mcq-set":
+        return review_mcq_set(gem, q, target, syl, cts, cov, cfg, log, base, seen, files, draft_until_valid, room)
     for round_ in range(2):
         review = gem.ask(seen + [reviewer_prompt(q, target, syl, bool(photo))], Review, temperature=0.2)
-        log["steps"].append({"step": "review", "passed": review.passed, "problems": review.problems,
-                             "fixes": review.fixes})
-        if review.passed:
+        log["steps"].append({"step": "review", "passed": passed(review), "problems": review.problems,
+                             "minor_problems": review.minor_problems, "fixes": review.fixes})
+        if passed(review):
             return q, "passed"
         if round_ == 1:
             break
+        if len(review.problems) >= abandon:     # a revision rarely rescues a draft this far off
+            log["last_draft"] = convert.to_yaml(q)
+            return None, "failed review (too many problems to revise)"
         revised = draft_until_valid(fix_prompt(base, q, review.problems, review.fixes))
         if not revised:
             return None, "revision failed the checks"
         q = revised
     log["last_draft"] = convert.to_yaml(q)
     return None, "failed review"
+
+
+def review_mcq_set(gem, q, target, syl, cts, cov, cfg, log, base, seen, files, draft_until_valid, room):
+    """Review a Paper 1 set item by item. Items with major problems are rewritten on their own (the case study and
+    the good items stay), or dropped if they are far off or still fail; the set is kept if at least
+    mcq_min_set_items items pass. Problems with the case study or the whole set mean one full revision."""
+    min_items = cfg.get("mcq_min_set_items") or 3
+    drop_after = cfg.get("mcq_drop_item_after_problems") or 99
+    abandon = cfg.get("abandon_after_problems") or 99
+    n = len(q["items"])
+
+    def review(q):
+        r = gem.ask(seen + [reviewer_prompt(q, target, syl, bool(seen))], SetReview, temperature=0.2)
+        labels = [it["label"] for it in q["items"]]
+        by = {}
+        for k, it in enumerate(r.items):
+            lab = (it.label or "").strip().strip("()").lower() or (labels[k] if k < len(labels) else "")
+            by.setdefault(lab, it)
+        verdicts = {lab: by.get(lab) for lab in labels}
+        log["steps"].append({"step": "set_review", "passed": not r.set_problems and all(
+                                 v and not v.problems for v in verdicts.values()),
+                             "set_problems": r.set_problems, "fixes": r.set_fixes, "items": [
+                                 {"label": lab, "passed": bool(v) and not v.problems,
+                                  "problems": v.problems if v else ["not reviewed"],
+                                  "minor_problems": v.minor_problems if v else [], "fixes": v.fixes if v else []}
+                                 for lab, v in verdicts.items()]})
+        return r, {lab: v for lab, v in verdicts.items() if v is None or v.problems}
+
+    def finish(q, failing):
+        keep = [it["label"] for it in q["items"] if it["label"] not in failing]
+        if len(keep) == len(q["items"]):
+            return q, "passed" if len(keep) == n else f"passed ({len(keep)} of {n} items kept)"
+        if len(keep) < min_items:
+            log["last_draft"] = convert.to_yaml(q)
+            return None, f"failed review ({len(keep)} of {len(q['items'])} items passed; {min_items} needed)"
+        q2 = convert.relabel_items(q, keep)
+        errors = validate(q2, syl, cts, cov, cfg, files, target)
+        log["steps"].append({"step": "check", "errors": errors, "note": f"kept items {', '.join(keep)}"})
+        if errors:
+            log["last_draft"] = convert.to_yaml(q2)
+            return None, "failed review (the items left did not pass the checks)"
+        return q2, f"passed ({len(keep)} of {n} items kept)"
+
+    if not room(1):
+        return None, "no calls left for a review"
+    r, failing = review(q)
+    if not r.set_problems and not failing:
+        return q, "passed"
+    if r.set_problems:                      # the case study or the set as a whole: revise everything once
+        problems = r.set_problems + [f"Item ({lab}): {p}" for lab, v in failing.items() if v for p in v.problems]
+        if len(problems) >= abandon:
+            log["last_draft"] = convert.to_yaml(q)
+            return None, "failed review (too many problems to revise)"
+        fixes = r.set_fixes + [f for v in failing.values() if v for f in v.fixes]
+        revised = draft_until_valid(fix_prompt(base, q, problems, fixes))
+        if not revised:
+            return None, "revision failed the checks"
+        if not room(1):
+            return None, "no calls left for a review"
+        r, failing = review(revised)
+        if r.set_problems:
+            log["last_draft"] = convert.to_yaml(revised)
+            return None, "failed review"
+        return finish(revised, failing)
+    # Only some items failed: drop the hopeless ones, rewrite the rest on their own, then review the set again.
+    drop = [lab for lab, v in failing.items() if v is None or len(v.problems) >= drop_after]
+    fix = {lab: v for lab, v in failing.items() if lab not in drop}
+    if n - len(drop) < min_items:
+        return finish(q, failing)
+    if fix and room(2):
+        new_items = gem.ask([item_fix_prompt(base, q, fix)], MCQItems, light=True).items[:len(fix)]
+        candidate = copy.deepcopy(q)
+        replacements = iter(new_items)
+        for i, it in enumerate(candidate["items"]):
+            if it["label"] in fix:
+                new = next(replacements, None)
+                if new is not None:
+                    candidate["items"][i] = convert.mcq_item(new, it["label"])
+        candidate = convert.relabel_items(candidate, [it["label"] for it in candidate["items"]
+                                                      if it["label"] not in drop])
+        errors = validate(candidate, syl, cts, cov, cfg, files, target)
+        log["steps"].append({"step": "check", "errors": errors, "note": f"rewrote items {', '.join(fix)}"})
+        if errors:
+            candidate = draft_until_valid(fix_prompt(base, candidate, errors))
+        if candidate and room(1):
+            r2, failing2 = review(candidate)
+            if not r2.set_problems:
+                return finish(candidate, failing2)
+    return finish(q, failing)          # rewriting failed: keep the items that passed first time
 
 
 # ------------------------------------------------------------------ main
@@ -701,6 +836,9 @@ def main():
     ap.add_argument("--engine", choices=["gemini", "claude"], default="gemini",
                     help="claude: write with Claude (generator.yaml 'claude:' settings, key ANTHROPIC_API_KEY); "
                          "only the hand-started 'Generate questions with Claude' workflow uses it")
+    ap.add_argument("--specimen-as-text", action="store_true",
+                    help="with --engine claude: send the specimen pages as plain text instead of a PDF (far fewer "
+                         "tokens, but no diagrams)")
     ap.add_argument("--source", help="local copy of the bank folder (default: download from Drive)")
     ap.add_argument("--catalogue", help="local case_studies.json (default: reference/ in Drive)")
     ap.add_argument("--dry-run", action="store_true", help="write drafts to --out instead of uploading to Drive")
@@ -767,16 +905,19 @@ def main():
         ccfg = cfg.get("claude") or {}
         gem = Claude(ccfg.get("model", "claude-opus-5-5"), ccfg.get("max_output_tokens", 64000), max_calls=max_calls,
                      effort=ccfg.get("effort", "high"), timeout_s=ccfg.get("request_timeout_s", 900),
-                     fallbacks=ccfg.get("fallbacks", "default"))
+                     fallbacks=ccfg.get("fallbacks", "default"), revision_effort=ccfg.get("revision_effort"),
+                     cache_ttl=ccfg.get("cache_ttl", "1h"))
         prices = [ccfg.get("price_per_million")]
     else:
         gem = Gemini(cfg["model"], cfg["temperature"], cfg["max_output_tokens"],
                      max_calls=max_calls, backup_model=cfg.get("backup_model"),
                      busy_fallback=cfg.get("busy_fallback_model"),
                      backup_busy_fallback=cfg.get("backup_busy_fallback_model"),
-                     timeout_s=cfg.get("request_timeout_s", 600), free_only=args.free_only)
+                     timeout_s=cfg.get("request_timeout_s", 600), free_only=args.free_only,
+                     light_thinking_level=cfg.get("light_thinking_level"))
         prices = [cfg.get("price_per_million"), cfg.get("backup_price_per_million")]
     engine = "Claude" if args.engine == "claude" else "Gemini"
+    as_text = args.engine == "claude" and (args.specimen_as_text or (cfg.get("claude") or {}).get("specimen_as_text"))
     specimens = {}
 
     def attachments(level, paper=2, kind="short"):
@@ -792,13 +933,20 @@ def main():
                 if not full.exists():
                     drive.download(cfg["drive"]["specimen_file"], full)
                 part = extract_pages(full, ranges, work / f"specimen_{key}.pdf")
-                files.append(gem.upload(part))
+                if as_text:
+                    files.append(gem.upload(pdf_text(part, work / f"specimen_{key}.txt"), "text/plain"))
+                else:
+                    files.append(gem.upload(part))
             except QuotaError:   # no point writing questions without credit
                 raise
             except Exception as e:  # noqa: BLE001 - the prompt still works without the specimen
                 say(f"::warning::The specimen pages for {key} could not be attached ({type(e).__name__}); "
                     "check specimen_file and specimen_pages in generator.yaml.")
-        specimens[key] = [SPECIMEN_INTRO[key]] + files if files else []
+        # The file comes first and the introduction after it, so every request starts with the same specimen pages:
+        # with Claude, that lets one cached copy serve every kind of question that uses these pages.
+        intro = SPECIMEN_INTRO[key].replace("attached PDF", "attached document (the text of the PDF)") \
+            if as_text else SPECIMEN_INTRO[key]
+        specimens[key] = files + [intro] if files else []
         return specimens[key]
     if photo:
         try:
@@ -823,7 +971,8 @@ def main():
             review_notes = {}
     rng = random.Random(args.seed)
     run = {"started": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-           "requested_by": requested_by, "engine": args.engine, "model": gem.model, "questions": []}
+           "requested_by": requested_by, "engine": args.engine, "model": gem.model,
+           "specimen_as_text": bool(as_text), "questions": []}
     say(f"Bank: {coverage.summary(coverage.coverage(bank, syl))}")
     summary("## Question generator" + (" (Claude)" if args.engine == "claude" else "") + "\n")
     added, stopped = [], False

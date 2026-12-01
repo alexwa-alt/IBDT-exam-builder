@@ -12,6 +12,9 @@ backup_model: gemini-flash-latest
 busy_fallback_model:                       # for the main key (blank: stay on the Pro model)
 backup_busy_fallback_model: gemini-3.5-flash   # older than "latest", so often less busy; still open to new users
 temperature: 0.7
+# Thinking level for repairs and revisions (lighter work than the first draft): low, medium or high. Thinking is
+# billed as output and is most of Gemini's cost. Blank = the model's default (the same as for first drafts).
+light_thinking_level: low
 # Price per million tokens in US dollars, only used to estimate each run's cost in its summary.
 # Check https://ai.google.dev/gemini-api/docs/pricing when changing the model. Thinking counts as output.
 # cached_input: input Google serves from its cache (implicit caching), billed at a 90% discount.
@@ -31,14 +34,21 @@ claude:
   model: claude-opus-5-5     # see https://platform.claude.com/docs/en/about-claude/models/overview
   # How hard Claude thinks before answering: low, medium, high, xhigh or max. Higher = better questions, more cost.
   effort: high
+  revision_effort: medium     # repairs and revisions (lighter work): cheaper. Blank = same as effort
   max_output_tokens: 64000   # thinking counts towards this; a reply that hits it is retried
   request_timeout_s: 900
   # If Claude's safety checks wrongly decline a request, re-run it on another Claude model ("default" = Anthropic
   # chooses). Leave blank to turn this off: the question then just fails.
   fallbacks: default
+  # How long Anthropic keeps the specimen pages after a request: 5m or 1h. With 1h they are stored once per run
+  # (storing costs 2 x input once; each later read costs a tenth of input).
+  cache_ttl: 1h
+  # true: send the specimen pages as plain text instead of the PDF. About a fifth of the tokens, but Claude loses
+  # the diagrams and layout. Try it on one run first (the workflow has a tick box for it).
+  specimen_as_text: false
   # US dollars per million tokens (https://platform.claude.com/docs/en/about-claude/pricing), for the run summary.
   # cached_input: specimen pages Claude has seen earlier in the run; cache_write: the first time they are sent.
-  price_per_million: {input: 4.0, output: 20.0, cached_input: 0.2, cache_write: 5.0}
+  price_per_million: {input: 4.0, output: 20.0, cached_input: 0.2, cache_write: 8.0}   # cache_write: 2 x input for 1h, 1.25 x for 5m
 
 # Limits, so a runaway run (or a button pressed many times) cannot use up the Gemini quota.
 max_per_run: 5            # questions per run
@@ -49,6 +59,14 @@ max_per_day: 8
 mcq_batch: 5             # stand-alone multiple-choice questions are written this many at a time (cheaper per question)
 max_calls_per_question: 6 # answered calls: writer + repairs + reviewer + revision (refusals/retries don't count)
 repair_attempts: 2        # times Gemini may fix checker errors before the draft is thrown away
+# Reviews. A reviewer's problems are "major" (send it back) or "minor" (fine to keep). A draft with this many major
+# problems is dropped rather than revised: one revision rarely rescues it, and it saves a revision and a review.
+abandon_after_problems: 6
+# Paper 1 sets are reviewed item by item. An item with this many major problems is dropped rather than rewritten
+# (also for stand-alone questions written in a batch).
+mcq_drop_item_after_problems: 3
+# A set is kept if at least this many of its items pass (they are relabelled a, b, c...).
+mcq_min_set_items: 3
 
 # Case studies: how many questions may share one past-paper case study. The catalogue holds a limited number
 # of case studies, so a second question is allowed on each (with different statements and a new angle).

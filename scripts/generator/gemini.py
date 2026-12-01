@@ -58,7 +58,8 @@ class Upload:
 
 class Gemini:
     def __init__(self, model, temperature=0.7, max_output_tokens=16000, max_calls=50, backup_model=None,
-                 busy_fallback=None, backup_busy_fallback=None, timeout_s=600, free_only=False):
+                 busy_fallback=None, backup_busy_fallback=None, timeout_s=600, free_only=False,
+                 light_thinking_level=None):
         # One entry per key that is set: (secret name, key, model, busy fallback model, slot). slot 0 = main (paid),
         # 1 = backup (free); it picks the price used in cost(), whichever order the keys are tried in.
         slots = [(KEY_VARS[0], model, busy_fallback), (KEY_VARS[1], backup_model or model, backup_busy_fallback)]
@@ -73,6 +74,8 @@ class Gemini:
         if not self.keys:
             raise SystemExit("GEMINI_API_KEY is not set. Add your Gemini API key as a repository secret.")
         self.temperature, self.max_output_tokens = temperature, max_output_tokens
+        # Thinking level for "light" calls (repairs and revisions), e.g. "low"; None = the model's default.
+        self.light_thinking_level = (light_thinking_level or "").strip().upper() or None
         # Longest wait for one reply. Without a limit a request Google never answers waits until GitHub stops the
         # job (45 minutes); with one it is sent again (up to 4 tries in all).
         self.timeout_s = timeout_s
@@ -178,17 +181,21 @@ class Gemini:
         except Exception:  # noqa: BLE001
             return []
 
-    def ask(self, contents, schema, temperature=None):
-        """contents: list of strings and uploads. Returns an instance of the Pydantic schema."""
+    def ask(self, contents, schema, temperature=None, light=False):
+        """contents: list of strings and uploads. Returns an instance of the Pydantic schema.
+        light: a repair or revision, which gets less thinking (light_thinking_level) to save output tokens."""
         from google.genai import errors, types
         if self.calls >= self.max_calls:
             raise QuotaError(f"reached this run's limit of {self.max_calls} Gemini calls")
         if self.attempts >= 4 * self.max_calls:   # backstop: failed requests are not capped above
             raise QuotaError(f"made {self.attempts} Gemini requests without enough answers; stopping")
+        extra = {}
+        if light and self.light_thinking_level:
+            extra["thinking_config"] = types.ThinkingConfig(thinking_level=self.light_thinking_level)
         config = types.GenerateContentConfig(
             response_mime_type="application/json", response_schema=schema,
             temperature=self.temperature if temperature is None else temperature,
-            max_output_tokens=self.max_output_tokens)
+            max_output_tokens=self.max_output_tokens, **extra)
         delay, attempt, busy = 20, 0, 0
         while attempt < 4:
             parts = [self._resolve(c) for c in contents]
@@ -200,6 +207,16 @@ class Gemini:
                 code = getattr(e, "code", None)
                 if out_of_credit(e) or daily_quota(e):
                     self._refused(e)          # switched key: try the same request again
+                    continue
+                if code == 400 and extra and "thinking" in str(e).lower():
+                    # This model doesn't take a thinking level: use its default for the rest of the run.
+                    print(f"::warning::{self.model} does not accept thinking level {self.light_thinking_level}; "
+                          "using its default.", flush=True)
+                    self.light_thinking_level, extra = None, {}
+                    config = types.GenerateContentConfig(
+                        response_mime_type="application/json", response_schema=schema,
+                        temperature=self.temperature if temperature is None else temperature,
+                        max_output_tokens=self.max_output_tokens)
                     continue
                 if code == 404:
                     raise SystemExit(f"Gemini model {self.model!r} was not found. Models this key can use: "

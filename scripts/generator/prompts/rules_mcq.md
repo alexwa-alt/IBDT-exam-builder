@@ -13,7 +13,8 @@ $structure
 - **No cues**: the options are similar in length, grammar and detail; the correct option is not the longest or
   the most qualified; options don't overlap or contain one another; no "all of the above", "none of the above"
   or "both A and B". Put numerical options in order.
-- Vary the position of the correct answer; in a set, spread the answers across A–D.
+- Don't worry about where the correct answer sits: code moves options so the answers are spread across A–D (and
+  puts numerical options in order). So **never name an option by its letter** in an explanation: quote its words.
 - **Combination items** (as in the specimen): list 3 statements in `statements` (printed I, II, III) and make
   the options combinations such as "I and II only", "I and III only", "II and III only", "I, II and III".
 - **Calculation items** are welcome (a calculator is allowed): percentages, ratios, gear ratios, percentiles,
@@ -64,4 +65,13 @@ $term_table
 
 ### 7. Explanation (for teachers)
 For every item, `explanation` says in one to three sentences why the answer is right and why each distractor is
-wrong (show the working for a calculation).
+wrong (show the working for a calculation). Name options by their words ("'Grain at 90°' is right because…"),
+never by letter.
+
+### 8. Self-checks (not printed; they make you face the reviewer's commonest objections)
+- `case_study_fact`: the fact, number or table row a student must use to choose the answer. If you can't name
+  one, the item is recall dressed up in a context: rewrite it.
+- `distractor_reasons`: for each wrong option, the misconception or calculation slip that makes a student choose
+  it. If the honest reason is "the stem rules it out" or "it's obviously wrong", replace that option.
+- `key_defence`: why no other option can be argued to be correct, even by a strong student. If you have to rely on
+  one word in the stem, tighten the item.
