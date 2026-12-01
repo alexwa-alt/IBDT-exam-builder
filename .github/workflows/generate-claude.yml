@@ -41,8 +41,8 @@ on:
         description: 'Test mix: one question of every type at both levels (7 in all; ignores count, level, kind and marks)'
         type: boolean
         default: false
-      specimen_as_text:
-        description: 'Send the specimen pages as plain text (much cheaper, but no diagrams)'
+      specimen_as_pdf:
+        description: 'Send the specimen as a PDF, with its diagrams (about 60% dearer; plain text is the default)'
         type: boolean
         default: false
 
@@ -87,7 +87,7 @@ jobs:
           STATEMENTS: ${{ inputs.statements }}
           CASE_STUDY: ${{ inputs.case_study }}
           COMMAND_TERMS: ${{ inputs.command_terms }}
-          AS_TEXT: ${{ inputs.specimen_as_text }}
+          AS_PDF: ${{ inputs.specimen_as_pdf }}
           TEST_MIX: ${{ inputs.test_mix }}
         run: |
           args=(--engine claude --count "$COUNT")
@@ -98,7 +98,7 @@ jobs:
           [ -n "$STATEMENTS" ] && args+=(--statements "$STATEMENTS")
           [ -n "$CASE_STUDY" ] && args+=(--case-study "$CASE_STUDY")
           [ -n "$COMMAND_TERMS" ] && args+=(--command-terms "$COMMAND_TERMS")
-          [ "$AS_TEXT" = "true" ] && args+=(--specimen-as-text)
+          [ "$AS_PDF" = "true" ] && args+=(--specimen-as-pdf)
           [ "$TEST_MIX" = "true" ] && args+=(--test-mix)
           python scripts/generator/generate.py "${args[@]}"
 

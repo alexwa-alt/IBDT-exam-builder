@@ -179,6 +179,55 @@ def relabel_items(q, keep):
     return q
 
 
+TABLE_CAPTION = re.compile(r"^(\s*Table\s+)(\d+)(\s*:)")
+
+
+def _item_texts(it):
+    return [it.get("stem", "")] + list(it.get("statements") or []) + list(it.get("options") or [])
+
+
+def drop_unreferenced_tables(q):
+    """After items are dropped from a set, remove any table no remaining item refers to (it would fail the
+    "every table is referred to" check, and no item needs it), and renumber the tables left (captions and every
+    "Table n" in the items and stimulus). A table the stimulus text itself mentions is kept, so the text never
+    points at a missing table. Returns q (changed in place)."""
+    items_text = " ".join(t for it in q.get("items") or [] for t in _item_texts(it))
+    words = " ".join(b.get("text", "") or " ".join(b.get("bullets") or []) for b in q.get("stimulus") or []
+                     if "table" not in b)
+    keep, numbers = [], {}
+    for b in q.get("stimulus") or []:
+        m = TABLE_CAPTION.match(b["table"].get("caption", "")) if "table" in b else None
+        if m:
+            n = int(m.group(2))
+            mentioned = re.search(rf"\bTable\s+{n}\b", items_text) or re.search(rf"\bTable\s+{n}\b", words)
+            if not mentioned:
+                continue
+            numbers[n] = len(numbers) + 1
+            b = dict(b, table=dict(b["table"], caption=TABLE_CAPTION.sub(
+                lambda m2: f"{m2.group(1)}{numbers[n]}{m2.group(3)}", b["table"]["caption"])))
+        keep.append(dict(b))
+    if all(old == new for old, new in numbers.items()) and len(keep) == len(q.get("stimulus") or []):
+        return q
+
+    def renumber(t):
+        return re.sub(r"\bTable\s+(\d+)\b", lambda m: f"Table {numbers.get(int(m.group(1)), m.group(1))}", t)
+    for b in keep:
+        for k in ("text", "note"):
+            if isinstance(b.get(k), str):
+                b[k] = renumber(b[k])
+        if b.get("bullets"):
+            b["bullets"] = [renumber(x) for x in b["bullets"]]
+    for it in q.get("items") or []:
+        for k in ("stem", "explanation"):
+            if it.get(k):
+                it[k] = renumber(it[k])
+        for k in ("statements", "options"):
+            if it.get(k):
+                it[k] = [renumber(x) for x in it[k]]
+    q["stimulus"] = keep
+    return q
+
+
 def to_question(draft, qid, *, target, case_study, model, photo=None):
     """draft: schema.Draft or schema.ChallengeDraft (or a dict of the same shape). Returns a dict in FORMAT.md
     order. A ChallengeDraft (it has "questions") becomes a design challenge: type design-challenge, level HL.

@@ -410,8 +410,14 @@ def mcq_writer_prompt(target, cs, bank, syl, photo, figures, images, avoid, feed
         n_items=n, labels=labels, min_words=lo, max_words=hi)
 
 
-def reviewer_prompt(q, target, syl, photo=False):
-    extra = []
+FICTIONAL_NOTE = ("The context is invented on purpose: every suitable past-paper case study has already been used for "
+                  "this kind of question, so the rule to base questions on past papers can't apply here. Don't "
+                  "treat the invented context as a problem; do check that it is realistic and plausible.")
+
+
+def reviewer_prompt(q, target, syl, photo=False, fictional=False):
+    """fictional: the writer was told to invent the context (no unused past-paper case study was left)."""
+    extra = [FICTIONAL_NOTE] if fictional else []
     if target.get("command_terms"):
         extra.append("The teacher asked for these command terms, each starting at least one part: "
                      + ", ".join(target["command_terms"]) + ".")
@@ -424,7 +430,7 @@ def reviewer_prompt(q, target, syl, photo=False):
         level_check = ("At least one item genuinely assesses HL-only content; no old-syllabus terms." if hl else
                        "No HL content and no old-syllabus terms.")
         extra = ("\nThe attached photograph is Figure 1 (photo.jpg in the YAML): check the stimulus against it."
-                 if photo else "")
+                 if photo else "") + (f"\n{FICTIONAL_NOTE}" if fictional else "")
         return Template((PROMPTS / "reviewer_mcq.md").read_text(encoding="utf-8")).substitute(
             paper_name=f"{'Higher' if hl else 'Standard'} Level Paper 1 (multiple choice)", n_items=target["marks"],
             difficulty=target["difficulty"], statement_ids=", ".join(target["statements"]),
@@ -664,9 +670,11 @@ def write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments,
         return None, "failed the checks"
     abandon = cfg.get("abandon_after_problems") or 99
     if target.get("kind") == "mcq-set":
-        return review_mcq_set(gem, q, target, syl, cts, cov, cfg, log, base, seen, files, draft_until_valid, room)
+        return review_mcq_set(gem, q, target, syl, cts, cov, cfg, log, base, seen, files, draft_until_valid, room,
+                              fictional=not cs and not photo)
     for round_ in range(2):
-        review = gem.ask(seen + [reviewer_prompt(q, target, syl, bool(photo))], Review, temperature=0.2)
+        review = gem.ask(seen + [reviewer_prompt(q, target, syl, bool(photo), fictional=not cs and not photo)],
+                         Review, temperature=0.2)
         log["steps"].append({"step": "review", "passed": passed(review), "problems": review.problems,
                              "minor_problems": review.minor_problems, "fixes": review.fixes})
         if passed(review):
@@ -684,7 +692,8 @@ def write_one(gem, target, cs, bank, cov, syl, cts, cfg, exemplars, attachments,
     return None, "failed review"
 
 
-def review_mcq_set(gem, q, target, syl, cts, cov, cfg, log, base, seen, files, draft_until_valid, room):
+def review_mcq_set(gem, q, target, syl, cts, cov, cfg, log, base, seen, files, draft_until_valid, room,
+                   fictional=False):
     """Review a Paper 1 set item by item. Items with major problems are rewritten on their own (the case study and
     the good items stay), or dropped if they are far off or still fail; the set is kept if at least
     mcq_min_set_items items pass. Problems with the case study or the whole set mean one full revision."""
@@ -694,7 +703,7 @@ def review_mcq_set(gem, q, target, syl, cts, cov, cfg, log, base, seen, files, d
     n = len(q["items"])
 
     def review(q):
-        r = gem.ask(seen + [reviewer_prompt(q, target, syl, bool(seen))], SetReview, temperature=0.2)
+        r = gem.ask(seen + [reviewer_prompt(q, target, syl, bool(seen), fictional)], SetReview, temperature=0.2)
         labels = [it["label"] for it in q["items"]]
         by = {}
         for k, it in enumerate(r.items):
@@ -717,7 +726,7 @@ def review_mcq_set(gem, q, target, syl, cts, cov, cfg, log, base, seen, files, d
         if len(keep) < min_items:
             log["last_draft"] = convert.to_yaml(q)
             return None, f"failed review ({len(keep)} of {len(q['items'])} items passed; {min_items} needed)"
-        q2 = convert.relabel_items(q, keep)
+        q2 = convert.drop_unreferenced_tables(convert.relabel_items(q, keep))
         errors = validate(q2, syl, cts, cov, cfg, files, target)
         log["steps"].append({"step": "check", "errors": errors, "note": f"kept items {', '.join(keep)}"})
         if errors:
@@ -847,7 +856,9 @@ def main():
                          "--kind and --marks")
     ap.add_argument("--specimen-as-text", action="store_true",
                     help="with --engine claude: send the specimen pages as plain text instead of a PDF (far fewer "
-                         "tokens, but no diagrams)")
+                         "tokens, but no diagrams); the default when generator.yaml has specimen_as_text: true")
+    ap.add_argument("--specimen-as-pdf", action="store_true",
+                    help="with --engine claude: send the specimen as a PDF even if specimen_as_text is true")
     ap.add_argument("--source", help="local copy of the bank folder (default: download from Drive)")
     ap.add_argument("--catalogue", help="local case_studies.json (default: reference/ in Drive)")
     ap.add_argument("--dry-run", action="store_true", help="write drafts to --out instead of uploading to Drive")
@@ -931,7 +942,8 @@ def main():
                      light_thinking_level=cfg.get("light_thinking_level"))
         prices = [cfg.get("price_per_million"), cfg.get("backup_price_per_million")]
     engine = "Claude" if args.engine == "claude" else "Gemini"
-    as_text = args.engine == "claude" and (args.specimen_as_text or (cfg.get("claude") or {}).get("specimen_as_text"))
+    as_text = args.engine == "claude" and not args.specimen_as_pdf and (
+        args.specimen_as_text or (cfg.get("claude") or {}).get("specimen_as_text"))
     specimens = {}
 
     def attachments(level, paper=2, kind="short"):

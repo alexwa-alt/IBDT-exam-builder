@@ -264,9 +264,10 @@ price for them. Keeping them costs a quarter more than sending them, and a cache
 the same kind of question, so it is cached only when it will be reused: from the start in a run of several
 questions of one type and level, otherwise from its second use. A "Test mix" run (one of each type) caches
 nothing. Claude reads a PDF page as both text and a picture, so the
-specimen costs about four times as many tokens as with Gemini. Tick **Send the specimen pages as plain text** when
-you run the workflow (or set `specimen_as_text: true`) to send only its text: much cheaper, but Claude no longer
-sees the specimen's diagrams and layout, so compare a run each way before keeping it. If Claude's safety checks wrongly decline a request, it is re-run
+specimen costs about four times as many tokens as with Gemini. So by default only the specimen's text is sent
+(`specimen_as_text: true`): in a test of one question of each type this cost $4.15 against $6.65 with the PDF, with
+the same pass rate, but Claude doesn't see the specimen's diagrams and layout. Tick **Send the specimen as a PDF**
+when you run the workflow to send the PDF for that run. If Claude's safety checks wrongly decline a request, it is re-run
 on another Claude model automatically (`fallbacks: default`); set `fallbacks:` blank to turn that off.
 
 ### Saving files as you (needed when the bank is in My Drive)

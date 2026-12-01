@@ -1538,3 +1538,39 @@ def test_gemini_light_calls_use_less_thinking(monkeypatch):
     gem.ask(["x"], Review)
     gem.ask(["x"], Review, light=True)
     assert configs[0].thinking_config is None and str(configs[1].thinking_config.thinking_level).endswith("LOW")
+
+
+def test_dropping_the_items_that_used_a_table_removes_the_table():
+    hopeless = ["x", "y", "z"]
+    q, result, seen, log = run_set([to_mcq_draft(mcq_yaml()), set_review({"b": hopeless, "d": hopeless})])
+    assert result == "passed (3 of 5 items kept)", log["steps"][-1]
+    assert not any("table" in b for b in q["stimulus"]) and len(seen) == 2
+
+
+def test_unreferenced_tables_are_removed_and_the_rest_renumbered():
+    def table(n):
+        return {"table": {"caption": f"Table {n}: data {n}", "rows": [["a"], ["1"]]}}
+    q = {"stimulus": [{"text": "Intro."}, table(1), table(2), table(3), {"text": "Table 3 shows the costs."}],
+         "items": [{"stem": "Using Table 2, which?", "options": ["Table 2 row", "b", "c", "d"],
+                    "explanation": "Read Table 2."}]}
+    convert.drop_unreferenced_tables(q)
+    captions = [b["table"]["caption"] for b in q["stimulus"] if "table" in b]
+    assert captions == ["Table 1: data 2", "Table 2: data 3"]       # Table 1 removed; 3 kept (the text names it)
+    assert q["items"][0]["stem"] == "Using Table 1, which?" and q["items"][0]["options"][0] == "Table 1 row"
+    assert q["items"][0]["explanation"] == "Read Table 1." and q["stimulus"][-1]["text"] == "Table 2 shows the costs."
+
+
+def test_reviewer_is_told_when_a_context_is_invented_on_purpose():
+    r = generate.reviewer_prompt(mcq_yaml(), SET_TARGET, P1_SYL, fictional=True)
+    assert generate.FICTIONAL_NOTE in r
+    assert generate.FICTIONAL_NOTE not in generate.reviewer_prompt(mcq_yaml(), SET_TARGET, P1_SYL)
+    seen = []
+
+    class Gem(FakeGemini):
+        def ask(self, contents, schema, temperature=None, **kw):
+            seen.append(contents[-1])
+            return super().ask(contents, schema, temperature, **kw)
+    good_d = json.loads((ROOT / "tests" / "fixtures" / "good_draft.json").read_text())
+    generate.write_one(Gem([good_d, {"passed": True, "problems": [], "fixes": []}]), TARGET, None, [], cov(), SYL,
+                       CTS, CFG, "", [], {"steps": []})
+    assert generate.FICTIONAL_NOTE in seen[1]

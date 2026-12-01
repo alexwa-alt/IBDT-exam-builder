@@ -203,3 +203,11 @@ def test_test_mix_tries_every_type_at_both_levels(tmp_path, monkeypatch):
     log = json.loads(next((tmp_path / "out").glob("log_*.json")).read_text())
     tried = [(q["target"]["level"], q["target"]["kind"]) for q in log["questions"]]
     assert tried == generate.TEST_MIX
+
+
+def test_plain_text_specimen_is_the_default_and_pdf_can_be_asked_for(tmp_path, monkeypatch):
+    import json
+    assert generate.yaml.safe_load((ROOT / "generator.yaml").read_text())["claude"]["specimen_as_text"] is True
+    _main(tmp_path, monkeypatch, "--specimen-as-pdf")
+    log = json.loads(next((tmp_path / "out").glob("log_*.json")).read_text())
+    assert log["specimen_as_text"] is False
