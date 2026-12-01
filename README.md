@@ -258,9 +258,12 @@ run page lists what was added and roughly what it cost, and the site is rebuilt.
 
 **Settings** are under `claude:` in `generator.yaml`: the model (`claude-opus-5-5`), `effort` (how hard Claude
 thinks: `low` … `max`; higher costs more), `revision_effort` (for repairs and revisions, `medium`: cheaper), and
-prices for the cost estimate in the run summary. The specimen pages go first in every request and are marked for
-*prompt caching*: Anthropic keeps them for an hour (`cache_ttl`), so they are stored once per run and every later
-request pays about a tenth of the normal price for them. Claude reads a PDF page as both text and a picture, so the
+prices for the cost estimate in the run summary. The specimen pages go first in every request and can be kept by
+Anthropic for a few minutes (*prompt caching*, `cache_ttl`), so a later request pays about a tenth of the normal
+price for them. Keeping them costs a quarter more than sending them, and a cached specimen can only be reused by
+the same kind of question, so it is cached only when it will be reused: from the start in a run of several
+questions of one type and level, otherwise from its second use. A "Test mix" run (one of each type) caches
+nothing. Claude reads a PDF page as both text and a picture, so the
 specimen costs about four times as many tokens as with Gemini. Tick **Send the specimen pages as plain text** when
 you run the workflow (or set `specimen_as_text: true`) to send only its text: much cheaper, but Claude no longer
 sees the specimen's diagrams and layout, so compare a run each way before keeping it. If Claude's safety checks wrongly decline a request, it is re-run

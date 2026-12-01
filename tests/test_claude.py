@@ -71,18 +71,31 @@ def test_ask_returns_parsed_and_counts(monkeypatch):
     assert gem.cost(prices) == pytest.approx((100 * 4 + 900 * 0.2 + 50 * 20) / 1e6)
 
 
-def test_files_sent_inline_and_last_one_cached(monkeypatch, tmp_path):
+def test_files_sent_inline_and_cached_only_when_reused(monkeypatch, tmp_path):
     pdf = tmp_path / "s.pdf"
     pdf.write_bytes(b"%PDF-1.4 test")
     ok = Review(passed=True, problems=[], fixes=[])
-    gem, sent = make(monkeypatch, [_reply(ok), _reply(ok)])
+    gem, sent = make(monkeypatch, [_reply(ok) for _ in range(4)])
     up = gem.upload(pdf)
-    gem.ask([up, "Write a question"], Review)
+    gem.ask([up, "Write a question"], Review)            # first use: not cached (it may never be reused)
     gem.ask(["Review it"], Review)
-    first = sent[0]["messages"][0]["content"]
-    assert first[0]["type"] == "document" and first[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    gem.ask([up, "Write another"], Review)               # second use with the same schema: cached from now on
+    from schema import Draft
+    gem.ask([up, "Write a different kind"], Draft)       # another schema can't share that cache: first use again
+    first, again, other = (sent[k]["messages"][0]["content"] for k in (0, 2, 3))
+    assert first[0]["type"] == "document" and "cache_control" not in first[0]
     assert first[1] == {"type": "text", "text": "Write a question"}
-    assert "cache_control" not in sent[1]["messages"][0]["content"][0]
+    assert again[0]["cache_control"] == {"type": "ephemeral", "ttl": "5m"}
+    assert "cache_control" not in other[0]
+
+
+def test_runs_of_one_type_cache_from_the_first_use(monkeypatch, tmp_path):
+    pdf = tmp_path / "s.pdf"
+    pdf.write_bytes(b"%PDF-1.4 test")
+    gem, sent = make(monkeypatch, [_reply(Review(passed=True, problems=[], fixes=[]))])
+    gem.cache_from_first_use = True
+    gem.ask([gem.upload(pdf), "x"], Review)
+    assert sent[0]["messages"][0]["content"][0]["cache_control"]["type"] == "ephemeral"
 
 
 def test_cut_off_reply_is_retried(monkeypatch):
@@ -177,6 +190,7 @@ def test_specimen_as_text_is_a_cached_text_document(monkeypatch, tmp_path):
     txt.write_text("[page 1]\nQuestion 1", encoding="utf-8")
     ok = Review(passed=True, problems=[], fixes=[])
     gem, sent = make(monkeypatch, [_reply(ok)])
+    gem.cache_from_first_use = True
     gem.ask([gem.upload(txt, "text/plain"), "intro", "prompt"], Review)
     block = sent[0]["messages"][0]["content"][0]
     assert block["source"] == {"type": "text", "media_type": "text/plain", "data": "[page 1]\nQuestion 1"}
