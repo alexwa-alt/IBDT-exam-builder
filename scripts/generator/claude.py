@@ -34,12 +34,14 @@ def out_of_credit(e):
 
 class Claude:
     def __init__(self, model, max_output_tokens=64000, max_calls=50, effort="high", timeout_s=900,
-                 fallbacks="default"):
+                 fallbacks="default", revision_effort=None, cache_ttl="1h"):
         key = os.environ.get(KEY_VAR, "").strip()
         if not key:
             raise SystemExit(f"{KEY_VAR} is not set. Add your Claude API key as a secret of the GitHub environment "
                              "'claude' (README: 'Writing questions with Claude').")
         self.model, self.effort, self.fallbacks = model, effort, fallbacks
+        self.revision_effort = revision_effort or effort   # repairs and revisions ("light" calls)
+        self.cache_ttl = cache_ttl                         # "5m" or "1h": how long Anthropic keeps the specimen
         self.max_output_tokens, self.timeout_s = max_output_tokens, timeout_s
         self.max_calls, self.calls, self.attempts = max_calls, 0, 0
         self.tokens = self.input_tokens = self.output_tokens = 0
@@ -81,21 +83,27 @@ class Claude:
         if not isinstance(item, Upload):
             return {"type": "text", "text": str(item)}
         if item.path not in self._files:
-            data = base64.standard_b64encode(Path(item.path).read_bytes()).decode("ascii")
-            kind = "document" if item.mime == "application/pdf" else "image"
-            self._files[item.path] = {"type": kind, "source": {"type": "base64", "media_type": item.mime,
-                                                                 "data": data}}
+            if item.mime == "text/plain":       # the specimen as text (specimen_as_text): much fewer tokens
+                self._files[item.path] = {"type": "document", "source": {
+                    "type": "text", "media_type": "text/plain", "data": Path(item.path).read_text(encoding="utf-8")}}
+            else:
+                data = base64.standard_b64encode(Path(item.path).read_bytes()).decode("ascii")
+                kind = "document" if item.mime == "application/pdf" else "image"
+                self._files[item.path] = {"type": kind, "source": {"type": "base64", "media_type": item.mime,
+                                                                     "data": data}}
         return dict(self._files[item.path])
 
     def _content(self, contents):
         blocks = [self._block(c) for c in contents]
         files = [i for i, c in enumerate(contents) if isinstance(c, Upload)]
         if files:   # cache everything up to and including the last file (the specimen pages / photo)
-            blocks[files[-1]]["cache_control"] = {"type": "ephemeral"}
+            blocks[files[-1]]["cache_control"] = {"type": "ephemeral", **({"ttl": self.cache_ttl}
+                                                                         if self.cache_ttl else {})}
         return blocks
 
-    def ask(self, contents, schema, temperature=None):  # noqa: ARG002 - temperature: Gemini only
-        """contents: list of strings and uploads. Returns an instance of the Pydantic schema."""
+    def ask(self, contents, schema, temperature=None, light=False):  # noqa: ARG002 - temperature: Gemini only
+        """contents: list of strings and uploads. Returns an instance of the Pydantic schema.
+        light: a repair or revision, run at revision_effort (cheaper)."""
         import anthropic
         if self.calls >= self.max_calls:
             raise QuotaError(f"reached this run's limit of {self.max_calls} Claude calls")
@@ -103,7 +111,8 @@ class Claude:
             raise QuotaError(f"made {self.attempts} Claude requests without enough answers; stopping")
         request = {"model": self.model, "max_tokens": self.max_output_tokens,
                    "messages": [{"role": "user", "content": self._content(contents)}],
-                   "output_config": {"effort": self.effort}, "output_format": schema}
+                   "output_config": {"effort": self.revision_effort if light else self.effort},
+                   "output_format": schema}
         if self.fallbacks:
             request.update(betas=[FALLBACK_BETA], fallbacks=self.fallbacks)
         for attempt in range(1, 4):

@@ -14,7 +14,7 @@ CHECKLIST (answer each one honestly, for every item)
 3. No cues: the correct option is not the longest or most detailed, the grammar of the stem doesn't point to
    one option, options don't overlap, and there is no "all/none of the above".
 4. In a set, every item needs the case study (its text, tables or figures), and items don't give each other away.
-   The answers are spread across A–D.
+   (Code spreads the answers across A–D, so don't comment on answer positions.)
 5. Each item genuinely assesses the statements it cites (compare with the statement wording above), using the
    2027 syllabus terms.
    The target statements are the main focus, not a limit: an item may also cite other valid statements it
@@ -23,6 +23,12 @@ CHECKLIST (answer each one honestly, for every item)
 6. $level_check
 7. The difficulty matches the target, and the explanations are correct.
 8. Product facts are plausible and not misleading; numbers in tables are internally consistent.
+
+MAJOR OR MINOR
+List a problem under problems (major) only if it makes the question wrong, unfair, answerable without the skill it
+claims to test, or not fit to give students. Everything else (polish, slightly better wording, a letter used twice
+in a set) goes under minor_problems: a draft with only minor problems passes. Don't hold back real faults, but
+don't turn preferences into major problems.
 
 THE DRAFT (YAML)
 $draft

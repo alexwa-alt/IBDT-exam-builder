@@ -75,6 +75,24 @@ def check_challenge(q):
     return errors
 
 
+# Words too common in DT questions to count as the stem "giving away" an option.
+COMMON = set("""about above after again against among because before being below between design designer designers
+designed designing product products material materials which would could should their there these those where while
+other others using based would within without through during process user users people student students system
+systems figure table option options answer correct following statement statements explain describe identify state
+outline best most least likely reason reasons""".split())
+
+
+def stem_echoes(stem, right, distractors):
+    """Distinctive words (6+ letters) the correct option shares with the stem that no distractor uses."""
+    def words(t):
+        return {w for w in re.findall(r"[a-z]{6,}", plain(t).lower()) if w not in COMMON}
+    shared = words(right) & words(stem)
+    for d in distractors:
+        shared -= words(d)
+    return sorted(shared)
+
+
 def check_mcq(q):
     """Extra rules for generated Paper 1 multiple-choice questions (the common item-writing faults)."""
     errors = []
@@ -95,6 +113,13 @@ def check_mcq(q):
             if len(right) > 25 and len(right) > 1.5 * sum(others) / len(others):
                 errors.append(f"{name}: the correct option is much longer than the others (a giveaway); make the "
                               "options similar in length")
+            elif len(right) > 30 and len(right) >= 1.2 * max(others):
+                errors.append(f"{name}: the correct option is clearly the longest (a giveaway); make one or more "
+                              "distractors as long and as detailed, or shorten the correct option")
+            echoes = stem_echoes(stem, right, [o for k, o in enumerate(opts) if k != "ABCD".index(letter)])
+            if len(echoes) >= 2:
+                errors.append(f"{name}: the correct option repeats the stem's wording ({', '.join(echoes)}) and no "
+                              "distractor does (a giveaway); reword it, or give distractors the same words")
         if it.get("statements") and not all(re.search(r"\bI", o) for o in opts):
             errors.append(f"{name}: a combination item's options must name the statements, e.g. 'I and II only'")
         if not plain(it.get("explanation", "")).strip():

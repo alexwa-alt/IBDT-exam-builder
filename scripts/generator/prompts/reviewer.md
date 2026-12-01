@@ -27,9 +27,16 @@ CHECKLIST (answer each one honestly)
 9. Product facts are plausible and not misleading; numbers in tables are internally consistent and any
    calculation in the markscheme is correct.
 
+MAJOR OR MINOR
+List a problem under problems (major) only if it makes the question wrong, unfair, answerable without the skill it
+claims to test, or not fit to give students. Everything else (polish, slightly better wording, a letter used twice
+in a set) goes under minor_problems: a draft with only minor problems passes. Don't hold back real faults, but
+don't turn preferences into major problems.
+
 THE DRAFT (YAML)
 $draft
 
 OUTPUT
-Return JSON: passed (true only if the draft could go to students after, at most, small wording edits),
-problems (each a specific problem, naming the part), fixes (each a specific change that would solve a problem).
+Return JSON: problems (MAJOR problems only, each specific and naming the part), minor_problems (polish that
+would not stop a teacher using it), fixes (each a specific change that would solve a major problem), and passed
+(true if there are no major problems).

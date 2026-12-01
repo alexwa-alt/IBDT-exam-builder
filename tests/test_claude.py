@@ -80,7 +80,7 @@ def test_files_sent_inline_and_last_one_cached(monkeypatch, tmp_path):
     gem.ask([up, "Write a question"], Review)
     gem.ask(["Review it"], Review)
     first = sent[0]["messages"][0]["content"]
-    assert first[0]["type"] == "document" and first[0]["cache_control"] == {"type": "ephemeral"}
+    assert first[0]["type"] == "document" and first[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
     assert first[1] == {"type": "text", "text": "Write a question"}
     assert "cache_control" not in sent[1]["messages"][0]["content"][0]
 
@@ -162,3 +162,22 @@ def test_claude_run_end_to_end(tmp_path, monkeypatch):
 def test_claude_never_runs_on_schedule(tmp_path, monkeypatch):
     assert _main(tmp_path, monkeypatch, "--scheduled") == 1
     assert not (tmp_path / "out").exists()
+
+
+def test_light_calls_use_revision_effort(monkeypatch):
+    ok = Review(passed=True, problems=[], fixes=[])
+    gem, sent = make(monkeypatch, [_reply(ok), _reply(ok)], revision_effort="medium")
+    gem.ask(["x"], Review)
+    gem.ask(["x"], Review, light=True)
+    assert [r["output_config"]["effort"] for r in sent] == ["high", "medium"]
+
+
+def test_specimen_as_text_is_a_cached_text_document(monkeypatch, tmp_path):
+    txt = tmp_path / "s.txt"
+    txt.write_text("[page 1]\nQuestion 1", encoding="utf-8")
+    ok = Review(passed=True, problems=[], fixes=[])
+    gem, sent = make(monkeypatch, [_reply(ok)])
+    gem.ask([gem.upload(txt, "text/plain"), "intro", "prompt"], Review)
+    block = sent[0]["messages"][0]["content"][0]
+    assert block["source"] == {"type": "text", "media_type": "text/plain", "data": "[page 1]\nQuestion 1"}
+    assert block["cache_control"]["type"] == "ephemeral"

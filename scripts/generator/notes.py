@@ -16,6 +16,11 @@ def problems_in(log):
     for step in log.get("steps") or []:
         if step.get("step") == "review" and not step.get("passed"):
             out += [str(p) for p in step.get("problems") or []]
+        elif step.get("step") == "set_review":
+            out += [str(p) for p in step.get("set_problems") or []]
+            for r in step.get("items") or []:
+                if not r.get("passed"):
+                    out += [f"Item ({r.get('label')}): {p}" for p in r.get("problems") or []]
         elif step.get("step") == "batch_review":
             for r in step.get("reviews") or []:
                 if not r.get("passed"):
