@@ -698,6 +698,9 @@ def main():
                          "are not limited; the paid key has its own spending limit)")
     ap.add_argument("--free-only", action="store_true",
                     help="use only the free Gemini key (GEMINI_API_KEY2), never the paid one (scheduled runs)")
+    ap.add_argument("--engine", choices=["gemini", "claude"], default="gemini",
+                    help="claude: write with Claude (generator.yaml 'claude:' settings, key ANTHROPIC_API_KEY); "
+                         "only the hand-started 'Generate questions with Claude' workflow uses it")
     ap.add_argument("--source", help="local copy of the bank folder (default: download from Drive)")
     ap.add_argument("--catalogue", help="local case_studies.json (default: reference/ in Drive)")
     ap.add_argument("--dry-run", action="store_true", help="write drafts to --out instead of uploading to Drive")
@@ -755,12 +758,25 @@ def main():
         return 1
 
     from gemini import Gemini, QuotaError
-    gem = Gemini(cfg["model"], cfg["temperature"], cfg["max_output_tokens"],
-                 max_calls=cfg["max_calls_per_question"] * count + 2, backup_model=cfg.get("backup_model"),
-                 busy_fallback=cfg.get("busy_fallback_model"), backup_busy_fallback=cfg.get("backup_busy_fallback_model"),
-                 timeout_s=cfg.get("request_timeout_s", 600), free_only=args.free_only)
-
-    prices = [cfg.get("price_per_million"), cfg.get("backup_price_per_million")]
+    max_calls = cfg["max_calls_per_question"] * count + 2
+    if args.engine == "claude":
+        if args.request or args.scheduled:
+            say("::error::Claude runs are started by hand only (not from the website or the nightly schedule).")
+            return 1
+        from claude import Claude
+        ccfg = cfg.get("claude") or {}
+        gem = Claude(ccfg.get("model", "claude-opus-5-5"), ccfg.get("max_output_tokens", 64000), max_calls=max_calls,
+                     effort=ccfg.get("effort", "high"), timeout_s=ccfg.get("request_timeout_s", 900),
+                     fallbacks=ccfg.get("fallbacks", "default"))
+        prices = [ccfg.get("price_per_million")]
+    else:
+        gem = Gemini(cfg["model"], cfg["temperature"], cfg["max_output_tokens"],
+                     max_calls=max_calls, backup_model=cfg.get("backup_model"),
+                     busy_fallback=cfg.get("busy_fallback_model"),
+                     backup_busy_fallback=cfg.get("backup_busy_fallback_model"),
+                     timeout_s=cfg.get("request_timeout_s", 600), free_only=args.free_only)
+        prices = [cfg.get("price_per_million"), cfg.get("backup_price_per_million")]
+    engine = "Claude" if args.engine == "claude" else "Gemini"
     specimens = {}
 
     def attachments(level, paper=2, kind="short"):
@@ -807,16 +823,16 @@ def main():
             review_notes = {}
     rng = random.Random(args.seed)
     run = {"started": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-           "requested_by": requested_by, "model": cfg["model"], "questions": []}
+           "requested_by": requested_by, "engine": args.engine, "model": gem.model, "questions": []}
     say(f"Bank: {coverage.summary(coverage.coverage(bank, syl))}")
-    summary("## Question generator\n")
+    summary("## Question generator" + (" (Claude)" if args.engine == "claude" else "") + "\n")
     added, stopped = [], False
     for n in range(count):
         cov = coverage.coverage(bank, syl)
         cov["review_notes"] = review_notes
         if not gem.has_budget(2):
-            say("Not enough Gemini calls left in this run to write and review another question; stopping.")
-            summary("- Stopped: this run's Gemini call limit was reached.")
+            say(f"Not enough {engine} calls left in this run to write and review another question; stopping.")
+            summary(f"- Stopped: this run's {engine} call limit was reached.")
             break
         if args.scheduled and cov["today"] >= cfg["max_per_day"]:     # nightly runs only
             say(f"Daily limit of {cfg['max_per_day']} questions from scheduled runs reached; stopping.")
@@ -912,6 +928,7 @@ def main():
     run["input_tokens"], run["output_tokens"], run["estimated_cost_usd"] = gem.input_tokens, gem.output_tokens, \
         round(cost, 3)
     run["cached_tokens"], run["thinking_tokens"] = getattr(gem, "cached_tokens", 0), getattr(gem, "thinking_tokens", 0)
+    run["cache_write_tokens"] = getattr(gem, "cache_write_tokens", 0)
     run["key_used"], run["model_used"] = gem.key_name, gem.model
     run["added"] = added
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
@@ -923,7 +940,8 @@ def main():
             drive.write_json(cfg["drive"]["log_folder"], f"{stamp}.json", run)
         except Exception as e:  # noqa: BLE001
             say(f"::warning::Could not write the private log to Drive ({type(e).__name__}).")
-        if any(float(q.get("cost_usd") or 0) > 0 for q in run["questions"]):
+        # Claude runs are left out: the website's estimates are for its own (Gemini) requests.
+        if args.engine == "gemini" and any(float(q.get("cost_usd") or 0) > 0 for q in run["questions"]):
             try:   # the running record behind the website's cost estimates (no question content)
                 try:
                     old = drive.read_json(cfg["drive"]["log_folder"], costs.FILE)
@@ -937,10 +955,10 @@ def main():
                 drive.write_json(cfg["drive"]["log_folder"], notes.FILE, notes.update(review_notes, run["questions"]))
             except Exception as e:  # noqa: BLE001
                 say(f"::warning::Could not update {notes.FILE} in Drive ({type(e).__name__}).")
-    say(f"Done: {len(added)} added; {gem.calls} answered Gemini calls ({gem.attempts} requests including "
+    say(f"Done: {len(added)} added; {gem.calls} answered {engine} calls ({gem.attempts} requests including "
         f"refusals and retries), {gem.input_tokens} input + {gem.output_tokens} output tokens, about ${cost:.2f}.")
     where = f"{args.out}/log_{stamp}.json" if args.dry_run else f"Drive {cfg['drive']['log_folder']}/{stamp}.json"
-    summary(f"\n{len(added)} question(s) added; {gem.calls} answered Gemini calls ({gem.attempts} requests), "
+    summary(f"\n{len(added)} question(s) added; {gem.calls} answered {engine} calls ({gem.attempts} requests), "
             f"about ${cost:.2f} "
             f"({gem.input_tokens} input and {gem.output_tokens} output tokens). Details (private) are in `{where}`.")
     gh_out = os.environ.get("GITHUB_OUTPUT")

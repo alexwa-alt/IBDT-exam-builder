@@ -212,6 +212,42 @@ leaves the browser, so the public Actions page shows only scrambled text.
    Actions → **Catalogue case studies** → **Run workflow** with **Only re-tag the saved case studies** ticked. It asks
    Gemini which SL and HL topics each saved case study suits (a few cheap calls) and keeps everything else.
 
+### Writing questions with Claude (hand-started, owner approval)
+A second generator writes questions with **Claude** (Anthropic's model) instead of Gemini. It usually gets more
+questions right, but costs more, so it is kept out of the staff website: only the repository owner can start it, and
+every run waits for the owner's approval before it can spend anything. The website's Generate button still uses
+Gemini, and the nightly run still uses the free Gemini key. Questions written by Claude go into the bank as drafts in
+exactly the same way (their `source.generated_by` is `claude`) and are not counted in the website's cost estimates.
+
+**Why an approval step?** The website's GitHub token (`GEN_DISPATCH_TOKEN`) is allowed to start *any* workflow in
+this repository, not just `generate.yml`. So the Claude key is not a normal repository secret: it is kept in a
+GitHub **environment** (a named set of secrets that GitHub hands to a run only after the rules you set are met) with
+you as the required reviewer. Even if someone used the website's token to start the Claude workflow, it would sit
+waiting for your approval and never see the key.
+
+**Set up (once, in the browser):**
+1. **Claude key.** At <https://platform.claude.com> → **API keys** → **Create key**. Under **Settings → Limits**
+   set a monthly spending limit you are comfortable with (this is the real cap on cost).
+2. **Environment.** On GitHub: this repository → **Settings** → **Environments** → **New environment**, name it
+   `claude` (exactly). Tick **Required reviewers** and add yourself; leave *Prevent self-review* unticked so you
+   can approve your own runs. Under **Deployment branches and tags** choose *Selected branches* → add `main`.
+   Save.
+3. **Secret.** On the same page, under **Environment secrets** → **Add environment secret**: name
+   `ANTHROPIC_API_KEY`, value the key from step 1. (Do **not** add it as a repository secret: those are given to
+   every workflow without approval.)
+
+**Use it:** Actions → **Generate questions with Claude** → **Run workflow**. The boxes are the same as the Gemini
+workflow's (count, level, kind, marks, difficulty, statements, case study, command terms). The run then shows
+*Waiting for review*: click **Review deployments**, tick `claude`, **Approve and deploy**. When it finishes, the
+run page lists what was added and roughly what it cost, and the site is rebuilt. If you change your mind, click
+**Reject** instead and nothing is spent.
+
+**Settings** are under `claude:` in `generator.yaml`: the model (`claude-opus-5-5`), `effort` (how hard Claude
+thinks: `low` … `max`; higher costs more), and prices for the cost estimate in the run summary. The specimen pages
+are marked for *prompt caching* (Anthropic keeps them for a few minutes, so the second and later requests in a run
+pay about a tenth of the normal price for them). If Claude's safety checks wrongly decline a request, it is re-run
+on another Claude model automatically (`fallbacks: default`); set `fallbacks:` blank to turn that off.
+
 ### Saving files as you (needed when the bank is in My Drive)
 Google does not let the robot (service) account create new files in a **My Drive** folder ("Service Accounts do
 not have storage quota"). It can still read and edit existing files, so the nightly site build is fine, but the

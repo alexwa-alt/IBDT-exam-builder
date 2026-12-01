@@ -314,7 +314,7 @@ const Staff = (() => {
   // Badges on a card: "AI draft", and a decision waiting to be sent or saved.
   function cardExtras(q) {
     const out = [];
-    if (q.generated) out.push(el('span', { class: 'tag ai', title: 'Written by Gemini; check before use', text: 'AI-written' }));
+    if (q.generated) out.push(el('span', { class: 'tag ai', title: `Written by ${q.generated === 'claude' ? 'Claude' : 'Gemini'}; check before use`, text: 'AI-written' }));
     if (pending[q.id]) out.push(el('span', { class: 'tag pending', text: `To send: ${LABEL[pending[q.id].status]}` }));
     else if (sent[q.id]) out.push(el('span', { class: 'tag pending', text: `Saving: ${LABEL[sent[q.id].status]}` }));
     return out;

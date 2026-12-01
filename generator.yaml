@@ -25,6 +25,21 @@ max_output_tokens: 16000
 # instead of waiting until GitHub stops the job. Writing with the specimen PDFs can take a few minutes.
 request_timeout_s: 600
 
+# Claude, used only by the hand-started "Generate questions with Claude" workflow (generate-claude.yml), never by
+# the staff website or the nightly run. Its key is ANTHROPIC_API_KEY, a secret of the GitHub environment "claude".
+claude:
+  model: claude-opus-5-5     # see https://platform.claude.com/docs/en/about-claude/models/overview
+  # How hard Claude thinks before answering: low, medium, high, xhigh or max. Higher = better questions, more cost.
+  effort: high
+  max_output_tokens: 64000   # thinking counts towards this; a reply that hits it is retried
+  request_timeout_s: 900
+  # If Claude's safety checks wrongly decline a request, re-run it on another Claude model ("default" = Anthropic
+  # chooses). Leave blank to turn this off: the question then just fails.
+  fallbacks: default
+  # US dollars per million tokens (https://platform.claude.com/docs/en/about-claude/pricing), for the run summary.
+  # cached_input: specimen pages Claude has seen earlier in the run; cache_write: the first time they are sent.
+  price_per_million: {input: 4.0, output: 20.0, cached_input: 0.2, cache_write: 5.0}
+
 # Limits, so a runaway run (or a button pressed many times) cannot use up the Gemini quota.
 max_per_run: 5            # questions per run
 # Daily limit for the nightly (scheduled) run only: questions it may add per day (a batch of stand-alone MCQs
