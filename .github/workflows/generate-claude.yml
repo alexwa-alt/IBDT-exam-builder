@@ -1,0 +1,97 @@
+# Writes new practice questions with Claude (the more expensive, more accurate model) and adds them to the Drive
+# bank as drafts. Started ONLY by hand: Actions -> "Generate questions with Claude" -> Run workflow.
+#
+# The staff website never starts this workflow, but its GitHub token is allowed to start any workflow in this
+# repository. So the Claude key is kept in the GitHub *environment* "claude" with a required reviewer (you): every
+# run, whoever starts it, waits on its run page for you to click "Review deployments" -> Approve before GitHub gives
+# it the key. A run nobody approves is cancelled after 30 days without costing anything. (README: "Writing
+# questions with Claude".)
+#
+# The question content never appears in this (public) log: details go to the private Drive folder generation-log/.
+name: Generate questions with Claude
+
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: 'How many questions (1-5); for kind mcq, how many batches of 5 stand-alone questions'
+        default: '1'
+      level:
+        description: 'SL or HL (blank = whatever the bank needs most)'
+        required: false
+      kind:
+        description: 'short (Paper 2, 6/10 marks), challenge (HL design challenge), mcq (5 Paper 1 questions) or mcq-set (a Paper 1 set); blank = the bank decides'
+        required: false
+      marks:
+        description: '6 or 10; for kind mcq-set, the number of questions in the set (2-10). Blank = whatever the bank needs most'
+        required: false
+      difficulty:
+        description: '1, 2 or 3 (blank = whatever the bank needs most)'
+        required: false
+      statements:
+        description: 'Syllabus statements, e.g. A2.1.3,C1.2.1 (blank = choose from the gaps)'
+        required: false
+      case_study:
+        description: 'Past-paper reference, e.g. 26M.2.SL.TZ1.6 (blank = choose automatically)'
+        required: false
+      command_terms:
+        description: 'Command terms, each used in at least one part, e.g. Explain,Evaluate (blank = Claude chooses)'
+        required: false
+
+permissions:
+  contents: read
+  actions: write               # to start the site build afterwards
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90        # Claude thinks for longer per call than Gemini
+    # The approval gate: ANTHROPIC_API_KEY is a secret of this environment, released only after you approve.
+    environment: claude
+    # Its own queue: sharing the website's ("generate") would let a run waiting for your approval hold up, or
+    # even replace, a request made from the website.
+    concurrency:
+      group: generate-claude
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt google-api-python-client google-auth google-genai==3.6.1 pydantic "anthropic>=2.15,<3"
+
+      - name: Write questions with Claude
+        id: gen
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}     # environment secret (claude), not a repository one
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+          COUNT: ${{ inputs.count || '1' }}
+          LEVEL: ${{ inputs.level }}
+          KIND: ${{ inputs.kind }}
+          MARKS: ${{ inputs.marks }}
+          DIFFICULTY: ${{ inputs.difficulty }}
+          STATEMENTS: ${{ inputs.statements }}
+          CASE_STUDY: ${{ inputs.case_study }}
+          COMMAND_TERMS: ${{ inputs.command_terms }}
+        run: |
+          args=(--engine claude --count "$COUNT")
+          [ -n "$LEVEL" ] && args+=(--level "$LEVEL")
+          [ -n "$KIND" ] && args+=(--kind "$KIND")
+          [ -n "$MARKS" ] && args+=(--marks "$MARKS")
+          [ -n "$DIFFICULTY" ] && args+=(--difficulty "$DIFFICULTY")
+          [ -n "$STATEMENTS" ] && args+=(--statements "$STATEMENTS")
+          [ -n "$CASE_STUDY" ] && args+=(--case-study "$CASE_STUDY")
+          [ -n "$COMMAND_TERMS" ] && args+=(--command-terms "$COMMAND_TERMS")
+          python scripts/generator/generate.py "${args[@]}"
+
+      - name: Rebuild the site now (whenever a question was added)
+        if: steps.gen.outputs.added != '0' && steps.gen.outputs.added != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

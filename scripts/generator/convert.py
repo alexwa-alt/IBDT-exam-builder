@@ -156,7 +156,7 @@ def to_question(draft, qid, *, target, case_study, model, photo=None):
     if d.get("past_paper_images"):
         note += " Past-paper images that could be added: " + clean(d["past_paper_images"])
     source["note"] = note.strip()
-    source["generated_by"] = "gemini"
+    source["generated_by"] = "claude" if str(model).startswith("claude") else "gemini"
     source["generated_on"] = datetime.date.today().isoformat()
     source["model"] = model
     source["target"] = {"statements": target["statements"], "marks": target["marks"],
