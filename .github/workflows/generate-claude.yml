@@ -37,6 +37,10 @@ on:
       command_terms:
         description: 'Command terms, each used in at least one part, e.g. Explain,Evaluate (blank = Claude chooses)'
         required: false
+      test_mix:
+        description: 'Test mix: one question of every type at both levels (7 in all; ignores count, level, kind and marks)'
+        type: boolean
+        default: false
       specimen_as_text:
         description: 'Send the specimen pages as plain text (much cheaper, but no diagrams)'
         type: boolean
@@ -84,6 +88,7 @@ jobs:
           CASE_STUDY: ${{ inputs.case_study }}
           COMMAND_TERMS: ${{ inputs.command_terms }}
           AS_TEXT: ${{ inputs.specimen_as_text }}
+          TEST_MIX: ${{ inputs.test_mix }}
         run: |
           args=(--engine claude --count "$COUNT")
           [ -n "$LEVEL" ] && args+=(--level "$LEVEL")
@@ -94,6 +99,7 @@ jobs:
           [ -n "$CASE_STUDY" ] && args+=(--case-study "$CASE_STUDY")
           [ -n "$COMMAND_TERMS" ] && args+=(--command-terms "$COMMAND_TERMS")
           [ "$AS_TEXT" = "true" ] && args+=(--specimen-as-text)
+          [ "$TEST_MIX" = "true" ] && args+=(--test-mix)
           python scripts/generator/generate.py "${args[@]}"
 
       - name: Rebuild the site now (whenever a question was added)

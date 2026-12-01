@@ -181,3 +181,11 @@ def test_specimen_as_text_is_a_cached_text_document(monkeypatch, tmp_path):
     block = sent[0]["messages"][0]["content"][0]
     assert block["source"] == {"type": "text", "media_type": "text/plain", "data": "[page 1]\nQuestion 1"}
     assert block["cache_control"]["type"] == "ephemeral"
+
+
+def test_test_mix_tries_every_type_at_both_levels(tmp_path, monkeypatch):
+    import json
+    _main(tmp_path, monkeypatch, "--test-mix")
+    log = json.loads(next((tmp_path / "out").glob("log_*.json")).read_text())
+    tried = [(q["target"]["level"], q["target"]["kind"]) for q in log["questions"]]
+    assert tried == generate.TEST_MIX
