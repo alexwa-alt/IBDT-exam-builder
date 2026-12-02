@@ -399,3 +399,101 @@ def test_image_sources_for_the_site_filter():
 def test_bank_photo_records_where_it_came_from(tmp_path, monkeypatch):
     qdirs, _ = dry_run(tmp_path, monkeypatch)
     assert yaml.safe_load((qdirs[0] / "question.yaml").read_text())["source"]["photo_site"] == "Wikimedia Commons"
+
+
+# ---------------------------------------------------------------- collect_photos.py
+def _commons_reply(pages):
+    return json.dumps({"query": {"pages": {str(i): p for i, p in enumerate(pages)}}}).encode()
+
+
+def _page(i, licence="CC BY-SA 4.0", artist="<a href='x'>J. Smith</a>", width=3000, mime="image/jpeg", extra=None):
+    md = {"LicenseShortName": {"value": licence}, "Artist": {"value": artist},
+          "ImageDescription": {"value": "<b>A kettle</b> on a table"}, **(extra or {})}
+    return {"index": i, "title": f"File:K{i}.jpg", "imageinfo": [{
+        "descriptionurl": f"https://commons.wikimedia.org/wiki/File:K{i}.jpg", "thumburl": f"https://upload/k{i}.jpg",
+        "width": width, "mime": mime, "extmetadata": md}]}
+
+
+def test_collect_search_keeps_only_allowed_photos(monkeypatch):
+    import collect_photos
+    pages = [_page(1), _page(2, licence="CC BY-NC 4.0"), _page(3, width=600), _page(4, mime="image/png"),
+             _page(5, extra={"Restrictions": {"value": "personality"}}), _page(6, artist=""),
+             _page(7, licence="CC0", artist=""), _page(8), _page(9)]
+    monkeypatch.setattr(collect_photos, "fetch", lambda url, **kw: _commons_reply(pages))
+    got = collect_photos.search("kettle", 3, {"https://commons.wikimedia.org/wiki/File:K8.jpg"}, 1000)
+    assert [g["title"] for g in got] == ["File:K1.jpg", "File:K7.jpg", "File:K9.jpg"]
+    assert got[0]["author"] == "J. Smith" and got[0]["licence"] == "CC BY-SA 4.0"
+    assert got[0]["description"] == "A kettle on a table"
+
+
+def test_collect_waits_when_wikimedia_says_so(monkeypatch):
+    import collect_photos
+    import urllib.error
+    calls, waits = [], []
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"ok"
+
+    def urlopen(req, timeout=None):
+        calls.append(req.get_header("User-agent"))
+        if len(calls) < 3:
+            raise urllib.error.HTTPError(req.full_url, 429, "slow down", {"Retry-After": "12"}, None)
+        return Resp()
+    monkeypatch.setattr(collect_photos.urllib.request, "urlopen", urlopen)
+    assert collect_photos.fetch("https://x", pause=waits.append) == b"ok"
+    assert waits == [15, 15] and "github.com" in calls[0]
+
+
+def test_collect_chooses_the_least_collected_searches():
+    import collect_photos
+    s = [{"key": k} for k in ("a", "b", "c", "d")]
+    rows = [(2, {"found_by": "a"}), (3, {"found_by": "a"}), (4, {"found_by": "c"})]
+    assert [x["key"] for x in collect_photos.choose_searches(s, rows, 2)] == ["b", "d"]
+    taken = {"kettle.jpg"}
+    assert collect_photos.unique_name("kettle", taken) == "kettle-2.jpg" and "kettle-2.jpg" in taken
+
+
+def test_collect_dry_run_writes_candidates(tmp_path, monkeypatch):
+    import collect_photos
+    from PIL import Image
+    import io as _io
+    buf = _io.BytesIO()
+    Image.new("RGB", (3000, 2000), "red").save(buf, "JPEG")
+
+    def fetch(url, **kw):
+        return _commons_reply([_page(1), _page(2)]) if "api.php" in url else buf.getvalue()
+    monkeypatch.setattr(collect_photos, "fetch", fetch)
+    monkeypatch.setattr(collect_photos.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sys, "argv", ["collect_photos.py", "--dry-run", "--out", str(tmp_path), "--search", "electric kettle",
+                                      "--topics", "A3.1", "--per-search", "2"])
+    assert collect_photos.main() == 0
+    rows = json.loads((tmp_path / "new_rows.json").read_text())
+    assert [r["file"] for r in rows] == ["electric-kettle.jpg", "electric-kettle-2.jpg"]
+    assert rows[0]["status"] == "candidate" and rows[0]["found_by"] == "electric-kettle" and rows[0]["topics"] == "A3.1"
+    assert max(Image.open(tmp_path / "electric-kettle.jpg").size) == collect_photos.MAX_SIDE
+    # the rows pass the catalogue's own checks once a member of staff approves them
+    approved = [(i + 2, {k: str(v) for k, v in dict(r, status="approved").items()}) for i, r in enumerate(rows)]
+    usable, problems = photos.entries(approved, {r["file"]: "x" for r in rows})
+    assert problems == [] and len(usable) == 2
+
+
+def test_new_catalogue_rows_extend_the_headings():
+    import photo_review
+    table = [["File", "Licence", "Status"], ["a.jpg", "CC0", "approved"]]
+    heads, rows = photo_review.new_cells(table, [{"file": "b.jpg", "licence": "CC0", "status": "candidate",
+                                                  "found_by": "kettle"}])
+    assert heads == ["File", "Licence", "Status", "found_by"] and rows == [["b.jpg", "CC0", "candidate", "kettle"]]
+
+
+def test_generator_yaml_searches_are_well_formed():
+    cfg = yaml.safe_load((ROOT / "generator.yaml").read_text())["photo_collect"]
+    assert len(cfg["searches"]) >= 20
+    for s in cfg["searches"]:
+        assert s["search"] and s["product"] and photos.parse_topics(s["topics"])

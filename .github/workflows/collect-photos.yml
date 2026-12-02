@@ -1,0 +1,72 @@
+# Finds open-licence product photos on Wikimedia Commons and adds them to the photo bank (Drive photos/) as
+# candidates. Staff approve or reject them in the website's Photo bank dialog. Started by hand from the Actions tab.
+# Only photo titles, licences and Wikimedia links appear in this public log (all public information anyway).
+name: Collect photos
+
+on:
+  workflow_dispatch:
+    inputs:
+      search:
+        description: 'Search for one product, e.g. "solar lantern" (blank = the searches listed in generator.yaml)'
+        required: false
+      product:
+        description: 'With a search: the product name for the catalogue (blank = the search words)'
+        required: false
+      topics:
+        description: 'With a search: syllabus topics it suits, e.g. A3.4, C2.1'
+        required: false
+      searches:
+        description: 'How many of the listed searches to run (blank = searches_per_run in generator.yaml)'
+        required: false
+      per_search:
+        description: 'New photos per search (blank = per_search in generator.yaml)'
+        required: false
+
+permissions:
+  contents: read
+  actions: write               # to start the site build afterwards
+
+concurrency:
+  group: collect-photos
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt google-api-python-client google-auth
+
+      - name: Find photos on Wikimedia Commons
+        id: collect
+        env:
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}   # new files in a My Drive folder need this (README)
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+          SEARCH: ${{ inputs.search }}
+          PRODUCT: ${{ inputs.product }}
+          TOPICS: ${{ inputs.topics }}
+          SEARCHES: ${{ inputs.searches }}
+          PER_SEARCH: ${{ inputs.per_search }}
+        run: |
+          args=()
+          [ -n "$SEARCH" ] && args+=(--search "$SEARCH")
+          [ -n "$PRODUCT" ] && args+=(--product "$PRODUCT")
+          [ -n "$TOPICS" ] && args+=(--topics "$TOPICS")
+          [ -n "$SEARCHES" ] && args+=(--searches "$SEARCHES")
+          [ -n "$PER_SEARCH" ] && args+=(--per-search "$PER_SEARCH")
+          python scripts/collect_photos.py "${args[@]}"
+
+      - name: Rebuild the site (whenever a photo was added)
+        if: steps.collect.outputs.added != '0' && steps.collect.outputs.added != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

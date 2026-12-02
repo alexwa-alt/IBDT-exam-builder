@@ -108,3 +108,44 @@ drive:
   exemplars: [bmw-ix5-hydrogen, daav-airport-wheelchair]  # bank questions shown to Gemini as examples
   reference_folder: reference          # in the bank root: holds case_studies.json
   log_folder: generation-log           # in the bank root: one private log file per run
+
+# Collect photos (scripts/collect_photos.py, the "Collect photos" workflow): finds open-licence product photos on
+# Wikimedia Commons and adds them to the photo bank as candidates for staff to approve on the website.
+photo_collect:
+  searches_per_run: 5        # searches per run; a run takes the ones with the fewest photos so far
+  per_search: 3              # new photos to add per search
+  min_width: 1000            # pixels; smaller photos print badly
+  seconds_between_requests: 4   # Wikimedia limits how fast it may be asked
+  # search: words for Wikimedia; product: the name in the catalogue; topics: syllabus topics it suits.
+  # Add or remove lines freely.
+  searches:
+    - {search: "cordless drill", product: "cordless drill", topics: "A1.1, A3.3, B3.3"}
+    - {search: "electric kettle", product: "electric kettle", topics: "A3.1, B3.1, C2.1"}
+    - {search: "monobloc plastic chair", product: "plastic stacking (monobloc) chair", topics: "A4.1, B4.1, C4.1, A3.1"}
+    - {search: "bicycle helmet", product: "bicycle helmet", topics: "A1.1, A3.1, C1.1"}
+    - {search: "flat pack furniture", product: "flat-pack furniture", topics: "C2.2, C4.1, B4.1"}
+    - {search: "stainless steel water bottle", product: "stainless steel water bottle", topics: "C2.1, C3.2, B3.1"}
+    - {search: "manual wheelchair", product: "manual wheelchair", topics: "C1.2, A1.1, B1.1"}
+    - {search: "computer mouse", product: "computer mouse", topics: "A1.1, B1.1, A3.4"}
+    - {search: "vegetable peeler", product: "vegetable peeler", topics: "C1.2, A1.1, A3.1"}
+    - {search: "wind-up radio", product: "wind-up radio", topics: "A3.4, B3.4, C2.1"}
+    - {search: "anglepoise desk lamp", product: "adjustable desk lamp", topics: "A3.3, B3.3, A1.1"}
+    - {search: "solar lantern", product: "solar lantern", topics: "A3.4, B3.4, C2.1"}
+    - {search: "kick scooter", product: "kick scooter", topics: "A3.2, B3.2, A3.3"}
+    - {search: "folding bicycle", product: "folding bicycle", topics: "A3.3, B3.3, B1.1"}
+    - {search: "bamboo toothbrush", product: "bamboo toothbrush", topics: "C2.1, B3.1, C3.2"}
+    - {search: "game controller", product: "game controller", topics: "A1.1, A3.4, C1.3"}
+    - {search: "cast iron skillet", product: "cast iron frying pan", topics: "A3.1, A4.1, B3.1"}
+    - {search: "wooden toy train", product: "wooden toy train", topics: "B3.1, C1.1, A3.1"}
+    - {search: "Fairphone disassembled", product: "repairable modular smartphone", topics: "C2.2, C3.2, C4.1"}
+    - {search: "baby stroller", product: "baby stroller", topics: "A3.2, A1.1, B1.1"}
+    - {search: "digital kitchen scale", product: "digital kitchen scale", topics: "A3.4, B3.4"}
+    - {search: "pruning shears secateurs", product: "pruning secateurs", topics: "A3.3, A1.1, B3.3"}
+    - {search: "rotary can opener", product: "rotary can opener", topics: "A3.3, B3.3, C1.2"}
+    - {search: "behind the ear hearing aid", product: "behind-the-ear hearing aid", topics: "C1.2, C1.3, A3.4"}
+    - {search: "electric toothbrush", product: "electric toothbrush", topics: "A3.4, C1.3, A1.1"}
+    - {search: "aluminium step ladder", product: "aluminium step ladder", topics: "A3.2, B3.2, C1.1"}
+    - {search: "french press coffee maker", product: "French press coffee maker", topics: "C3.1, A3.1, B3.1"}
+    - {search: "over-ear headphones", product: "over-ear headphones", topics: "A1.1, C1.3, A3.4"}
+    - {search: "portable water filter straw", product: "portable water filter", topics: "C1.1, B1.1, A2.1"}
+    - {search: "bicycle U-lock", product: "bicycle U-lock", topics: "A3.1, B3.1, C3.1"}
