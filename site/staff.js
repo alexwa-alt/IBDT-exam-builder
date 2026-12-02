@@ -582,6 +582,11 @@ const Staff = (() => {
     if (name) store.set(NAME_KEY, name);
     const ticked = n => [...f.querySelectorAll(`input[name=${n}]:checked`)].map(i => i.value);
     const isPhoto = mode() === 'photo';
+    if (mode() === 'bank' && typeof Photos !== 'undefined' && !Photos.approved()) {
+      status('gen-msg', 'The photo bank has no approved photos yet: approve some under Photo bank… first, or choose ' +
+        'another option under "Base the questions on".', 'bad');
+      return;
+    }
     if (isPhoto && !photo) {
       status('gen-msg', 'Choose a photo of the product first.', 'bad');
       $('gen-photo').focus();
