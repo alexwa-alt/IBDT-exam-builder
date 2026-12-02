@@ -1030,7 +1030,8 @@ def main():
                 drive.download(entry["ref"], work / "bank" / Path(entry["file"]).name)
             path = load_photo(raw, work, f"bank-{entry['id']}.jpg")
             p = {"path": path, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "id": entry["id"],
-                 "note": photos.note_for(entry), "credit": entry["credit"]}
+                 "note": photos.note_for(entry), "credit": entry["credit"],
+                 "site": photos.site_name(entry.get("source_url")) if entry.get("source_url") else None}
             p["upload"] = gem.upload(path, "image/jpeg")
             ready[entry["id"]] = p
         return ready[entry["id"]]

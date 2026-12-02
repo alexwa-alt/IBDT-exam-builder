@@ -376,3 +376,26 @@ def test_options_from_request_reads_bank_photo(tmp_path, monkeypatch):
     args = argparse.Namespace(request="x", photo=None)
     generate.options_from_request(args, tmp_path)
     assert args.bank_photo == "any" and args.case_study is None
+
+
+def test_image_sources_for_the_site_filter():
+    import build_bank
+    fig = {"figure": "f.png", "caption": "Figure 1: x"}
+    photo = {"figure": "photo.jpg", "caption": "Figure 1: x", "credit": "J. Smith, CC BY-SA 4.0, via Wikimedia Commons"}
+    assert build_bank.image_sources({"stimulus": [{"text": "t"}]}) == ["none"]
+    assert build_bank.image_sources({"figure_rights": "past-paper", "stimulus": [fig]}) == ["past-paper"]
+    assert build_bank.image_sources({"source": {"photo": "ab"}, "stimulus": [dict(photo, credit="Photo: A. Teacher")]}) \
+        == ["uploaded"]
+    assert build_bank.image_sources({"source": {"photo": "ab", "photo_id": "k", "photo_site": "Wikimedia Commons"},
+                                     "stimulus": [dict(photo, credit="J. Smith, CC0")]}) == ["wikimedia"]
+    assert build_bank.image_sources({"stimulus": [photo]}) == ["wikimedia"]          # a hand-written credit
+    assert build_bank.image_sources({"source": {"photo": "ab", "photo_id": "k", "photo_site": "Openverse"},
+                                     "stimulus": [dict(photo, credit="X, CC0"), fig]}) == ["other"]
+    challenge = {"type": "design-challenge", "stimulus": [fig],
+                 "questions": [{"parts": []}, {"stimulus": [dict(photo)], "parts": []}]}
+    assert build_bank.image_sources(challenge) == ["other", "wikimedia"]
+
+
+def test_bank_photo_records_where_it_came_from(tmp_path, monkeypatch):
+    qdirs, _ = dry_run(tmp_path, monkeypatch)
+    assert yaml.safe_load((qdirs[0] / "question.yaml").read_text())["source"]["photo_site"] == "Wikimedia Commons"

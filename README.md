@@ -4,6 +4,9 @@ A staff-only website for building IB DT practice papers (first assessment 2027).
 questions by syllabus, teaching order, command term, difficulty and level, pick questions (or press **Auto-build** for a
 complete SL or HL Paper 1 or 2, laid out like the IB specimen papers), and download an exam-style PDF with a
 markscheme. Choosing Paper 1 or Paper 2 above **Your paper** also filters the question list to that paper.
+The **Image source** filter picks questions by where their figures come from: **IB Past Papers** (questions with
+`figure_rights: past-paper`), **Wikimedia Commons** (a photo-bank photo from Wikimedia, or a figure whose credit names
+it), **User-uploaded** (a photo uploaded in the Generate dialog), **No image** and **Other**.
 
 ## SL and HL Paper 2
 

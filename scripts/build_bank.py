@@ -332,6 +332,33 @@ def stimulus_of(q):
     return [x for b in blocks(q) for x in b["stimulus"]]
 
 
+IMAGE_SOURCES = ("past-paper", "wikimedia", "uploaded", "none", "other")   # the site's "Image source" filter
+
+
+def image_sources(q):
+    """Where a question's figures come from, for the site's Image source filter (a question can have several):
+    past-paper (figure_rights: past-paper), wikimedia (a photo-bank photo from Wikimedia Commons, or a credit naming
+    it), uploaded (a photo uploaded on the website's Generate dialog), other, or none (no figures)."""
+    src = q.get("source") or {}
+    found = []
+    for b in stimulus_of(q):
+        if "figure" not in b:
+            continue
+        credit = str(b.get("credit") or "").lower()
+        if q.get("figure_rights") == "past-paper":
+            kind = "past-paper"
+        elif b["figure"] == "photo.jpg" and src.get("photo") and not src.get("photo_id"):
+            kind = "uploaded"
+        elif "wikimedia" in credit or (b["figure"] == "photo.jpg" and src.get("photo_id")
+                                       and "wikimedia" in str(src.get("photo_site") or "").lower()):
+            kind = "wikimedia"
+        else:
+            kind = "other"
+        if kind not in found:
+            found.append(kind)
+    return found or ["none"]
+
+
 def part_name(p, bi=None):
     """'part (b)', or 'question 2 of the challenge' for an unlabelled single part."""
     if p.get("label"):
@@ -654,6 +681,7 @@ def main():
             "generated": (q.get("source") or {}).get("generated_by"),   # e.g. "gemini" for AI-written drafts
             "review": (q.get("review_history") or [None])[-1],         # latest website review decision
             "units": sorted({u for s in statements for u in syl[s]["units"]}),
+            "image_sources": image_sources(q),
             "text": " ".join([q["title"]] + [plain(b.get("text", "")) for b in stimulus_of(q)] +
                              [plain(p.get("question") or p.get("stem") or "") for p in parts]),
         }
