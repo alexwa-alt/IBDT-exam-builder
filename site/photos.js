@@ -158,7 +158,7 @@ const Photos = (() => {
       ? 'The photo bank is empty. Add photos and rows to the photos folder and catalogue Sheet in Drive (see the README).'
       : t === 'candidate' ? 'No photos are waiting for review.' : 'None.';
     const ids = Object.keys(pending).filter(id => byPid(id));
-    $('photos-tray').hidden = !ids.length && !$('photos-msg').textContent;
+    $('photos-tray').hidden = !ids.length && !$('photos-msg').textContent && $('photos-progress').hidden;
     $('photos-count').textContent = ids.length ? `(${ids.length})` : '';
     $('photos-list').replaceChildren(...ids.map(id => el('li', {},
       el('span', {}, `${byPid(id).product || id} → ${LABEL[pending[id].status]}`,
@@ -175,20 +175,138 @@ const Photos = (() => {
     store.set(Staff.NAME_KEY, name);
     const photos = Object.entries(pending).filter(([id]) => byPid(id))
       .map(([id, d]) => ({ id, status: d.status, reason: d.reason }));
-    if (!photos.length) return;
+    if (!photos.length || saveWatching) return;
     $('photos-send').disabled = true;
-    Staff.status('photos-msg', 'Sending…');
+    Staff.status('photos-msg', '');
+    $('photos-bar').value = 0;
+    saveBar(2, 'Sending…');
     const since = Date.now();
     try {
       await Staff.dispatch('review.yml', { kind: 'review', by: name, items: [], photos });
       for (const p of photos) sent[p.id] = { status: p.status, at: since };
       pending = {}; save(); render();
-      Staff.status('photos-msg', 'Sent. Saving to the catalogue…');
-      Staff.watch('review.yml', since, (t, k, u) => Staff.status('photos-msg', t, k, u),
-        'Saved. The site is rebuilding: reload in about 5 minutes to see the changes.');
+      saveBar(5, 'Waiting for GitHub to start the job…');
+      watchSave({ since });
     } catch (e) {
+      endSave();
       Staff.status('photos-msg', e.message, 'bad');
     } finally { render(); }
+  }
+
+  // ---------------------------------------------------------------- Saving decisions: progress bar
+  // Follows two GitHub jobs: Apply reviews (review.yml) saves the decisions in the catalogue, then starts Build and
+  // publish (build.yml), which updates the site. GitHub reports each job's stage but not how far through a stage it
+  // is, so the longer stages are estimated from the time taken.
+  const SAVE_KEY = 'dt-photo-save-run';             // the save being watched: {since, buildSince}
+  const SAVE_LIMIT = 30 * 60 * 1000;
+  const BUILD_SECONDS = 240;                        // a typical site build and publish
+  let saveWatching = false;
+
+  function saveBar(value, text, kind) {
+    $('photos-progress').hidden = false;
+    $('photos-progress').classList.toggle('none', kind === 'none');
+    $('photos-progress-hint').hidden = !!kind;
+    $('photos-reload').hidden = kind !== 'done';
+    const bar = $('photos-bar');
+    bar.value = kind ? 100 : Math.max(bar.value, Math.round(value));       // never goes backwards
+    $('photos-progress-text').replaceChildren(...(Array.isArray(text) ? text : [text]));
+    $('photos-tray').hidden = false;
+  }
+
+  function endSave() {
+    saveWatching = false;
+    store.set(SAVE_KEY, null);
+    $('photos-progress').hidden = true;
+    $('photos-bar').value = 0;
+    render();
+  }
+
+  const ageSeconds = (t, from) => Math.max(0, (Date.now() - new Date(t || from).getTime()) / 1000);
+  const latestRun = async (workflow, after) => {
+    const runs = await Staff.github(`actions/workflows/${workflow}/runs?event=workflow_dispatch&per_page=5`);
+    return runs && runs.workflow_runs.find(x => new Date(x.created_at).getTime() >= after - 60000);
+  };
+  const jobSteps = async run => {
+    const jobs = await Staff.github(`actions/runs/${run.id}/jobs`);
+    return (jobs && jobs.jobs && jobs.jobs[0] && jobs.jobs[0].steps) || [];
+  };
+
+  function watchSave(run) {
+    if (saveWatching) return;
+    saveWatching = true;
+    store.set(SAVE_KEY, run);
+    const tick = async () => {
+      if (!saveWatching) return;
+      try {
+        if (!run.buildSince) await checkReview(run); else await checkBuild(run);
+      } catch (e) { /* network blip: try again */ }
+      if (!saveWatching) return;
+      if (Date.now() < run.since + SAVE_LIMIT) {
+        setTimeout(tick, 10000);
+      } else {
+        saveWatching = false;
+        store.set(SAVE_KEY, null);
+        saveBar(100, [el('b', { text: 'Still not finished after 30 minutes. ' }), 'Your decisions may still be saved: ' +
+          'reload the page later to check, or ask the site administrator.'], 'none');
+      }
+    };
+    setTimeout(tick, 3000);
+  }
+
+  // Stage 1 (up to 45%): saving the decisions in the catalogue.
+  async function checkReview(run) {
+    const r = await latestRun('review.yml', run.since);
+    if (!r || r.status === 'queued' || r.status === 'waiting' || r.status === 'pending') {
+      return saveBar(5, 'Waiting for GitHub to start the job…');
+    }
+    const steps = await jobSteps(r);
+    const saving = steps.find(x => /^Save the decisions/.test(x.name));
+    const rebuild = steps.find(x => /^Rebuild the site/.test(x.name));
+    if (r.status === 'completed') {
+      if (r.conclusion !== 'success') {
+        saveWatching = false;
+        store.set(SAVE_KEY, null);
+        return saveBar(100, [el('b', { text: 'The decisions could not be saved. ' }), 'Try sending them again, or ask ' +
+          'the site administrator to check the Apply reviews job.'], 'none');
+      }
+      if (rebuild && rebuild.conclusion === 'skipped') {          // nothing in the catalogue changed
+        saveWatching = false;
+        store.set(SAVE_KEY, null);
+        return saveBar(100, [el('b', { text: 'Done. ' }), 'Nothing needed changing in the catalogue.'], 'unchanged');
+      }
+    }
+    if (rebuild && rebuild.started_at) {
+      run.buildSince = new Date(rebuild.started_at).getTime();
+      store.set(SAVE_KEY, run);
+      return saveBar(45, 'Saved. Starting the site update…');
+    }
+    if (saving && saving.started_at) {
+      const took = ageSeconds(saving.started_at);
+      return saveBar(20 + 20 * Math.min(took / 60, 0.95), 'Saving your decisions in the photos catalogue…');
+    }
+    saveBar(10, 'Setting up…');
+  }
+
+  // Stage 2 (45% to 100%): the site build and publish, so the page shows the decisions once reloaded.
+  async function checkBuild(run) {
+    const b = await latestRun('build.yml', run.buildSince);
+    if (!b || b.status !== 'in_progress' && b.status !== 'completed') {
+      return saveBar(50, 'Saved. Waiting for the site update to start…');
+    }
+    if (b.status === 'completed') {
+      saveWatching = false;
+      store.set(SAVE_KEY, null);
+      if (b.conclusion === 'success') {
+        return saveBar(100, [el('b', { text: 'Finished. ' }), 'Your decisions are saved and the site is updated: ' +
+          'reload the page to see them.'], 'done');
+      }
+      return saveBar(100, [el('b', { text: 'Your decisions are saved, ' }), 'but the site update stopped with a problem. ' +
+        'They will show after the next update (every night), or ask the site administrator.'], 'none');
+    }
+    const took = ageSeconds(b.run_started_at, b.created_at);
+    const left = Math.ceil((BUILD_SECONDS - took) / 60);
+    saveBar(55 + 40 * Math.min(took / BUILD_SECONDS, 0.97), 'Saved. Updating the site… ' +
+      (left > 0 ? `about ${left} minute${left === 1 ? '' : 's'} left.` : 'nearly there.'));
   }
 
   // ---------------------------------------------------------------- Find more photos (Generate dialog)
@@ -393,6 +511,12 @@ const Photos = (() => {
     $('photos-dialog').addEventListener('close', () => placeCollect(false));   // back into the Generate dialog
     document.querySelectorAll('input[name=photo-tab]').forEach(r => r.addEventListener('change', render));
     $('photos-send').onclick = send;
+    $('photos-reload').onclick = () => location.reload();
+    const saving = store.get(SAVE_KEY);           // decisions still being saved when the page was last open
+    if (saving && saving.since && Date.now() - saving.since < SAVE_LIMIT) {
+      saveBar(5, 'Checking on your decisions…');
+      watchSave(saving);
+    }
   }
 
   return { afterEnter, chosen: () => pick, approved: () => list.filter(usable).length };
