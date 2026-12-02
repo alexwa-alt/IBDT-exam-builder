@@ -93,7 +93,7 @@ def main():
         with tempfile.TemporaryDirectory() as work:
             rows, files, problems = photos.read_drive(drive, work)
             if not files and not rows and not problems:
-                print("No photos/ folder in Drive: the site has no photo bank.")
+                print("The photo bank is empty (or Drive has no photos/ folder): the site has no photo bank.")
                 return 0
             data = build(rows, files, lambda ref, dest: drive.download(ref, dest), args.source, args.build,
                          problems)

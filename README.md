@@ -65,6 +65,8 @@ review/DT_bank_review_pack.pdf ◄──  review pack uploaded back to Drive
 | `scripts/generator/photos.py` | Reads the photo bank (Drive `photos/`) and chooses a photo for a question |
 | `scripts/photo_site.py` | Puts the photo bank's catalogue and small previews into the site (nightly build) |
 | `scripts/photo_review.py` | Saves the website's photo decisions (Approve, Reject, Retire) in the catalogue |
+| `scripts/collect_photos.py` | Finds open-licence photos on Wikimedia Commons and adds them as candidates |
+| `.github/workflows/collect-photos.yml` | The **Collect photos** workflow (started by hand) |
 | `site/photos.js` | The website's photo-bank picker (Generate dialog) and Photo bank dialog |
 | `scripts/review_apply.py` | Saves review decisions made on the website into Drive |
 | `scripts/request_crypto.py` | Opens the encrypted requests the website's Generate and Review buttons send |
@@ -302,6 +304,24 @@ all the generator and the nightly build need. For the website's **Send decisions
 
 If either step is missing, the Apply reviews run page says which. Anyone who can edit the Drive folder can still
 add, approve or retire photos directly in the Sheet.
+
+**Collecting photos automatically.** Actions → **Collect photos** → **Run workflow** searches Wikimedia Commons and adds
+new photos to the bank as **candidates**, which then wait under **Waiting for review** in the website's Photo bank
+dialog. It keeps only JPEG photos at least 1,000 pixels wide, licensed CC0, public domain, CC BY or CC BY-SA, with no
+extra restrictions (such as a recognisable person's personality rights), that the catalogue doesn't already hold
+(by their Wikimedia page). Each one is shrunk to 1,600 pixels, saved in `photos`, and given a catalogue row with its
+author, licence, Wikimedia page, the search's product name and topics, and Wikimedia's own description in
+`product_note` (check it when approving: it is given to the AI as facts about the product). New columns `found_by`
+and `found_on` record the search and the date. The site rebuilds afterwards so the candidates appear.
+- Leave the boxes blank to run the searches listed under `photo_collect:` in `generator.yaml` (product, topics and
+  search words for about 30 products; add or remove lines freely). Each run takes the `searches_per_run` (5) searches
+  with the fewest photos so far and adds up to `per_search` (3) photos for each.
+- Or type a **search** (e.g. `solar lantern`), optionally with a **product** name and **topics** (e.g. `A3.4, C2.1`),
+  to collect photos of one product.
+- It runs on GitHub's computers and identifies itself to Wikimedia with this repository's address, as Wikimedia asks
+  automated tools to. Wikimedia limits how fast it may be asked, so the run waits whenever it is told to: a run of 5
+  searches usually takes 5–15 minutes. It adds new files to Drive, so it uses `GDRIVE_OAUTH_JSON` ("Saving files as
+  you") like the generator.
 
 ### Writing questions with Claude (hand-started, owner approval)
 A second generator writes questions with **Claude** (Anthropic's model) instead of Gemini. It usually gets more

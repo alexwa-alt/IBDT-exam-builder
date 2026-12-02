@@ -148,3 +148,67 @@ def apply(drive, decisions, by, work):
     if cat["mimeType"] == photos.SHEET:
         return apply_sheet(drive, cat["id"], decisions, by)
     return apply_file(drive, cat, decisions, by, work)
+
+
+# ---------------------------------------------------------------- adding rows (collect_photos.py)
+def new_cells(table, records):
+    """(new headings, rows to append) for records ({column name: value}) under the catalogue's headings.
+
+    Columns the catalogue lacks are added after its last heading; the rows follow the (extended) headings."""
+    heads = [photos._key(h) for h in (table[0] if table else [])]
+    raw = list(table[0]) if table else []
+    for rec in records:
+        for k in rec:
+            if k not in heads:
+                heads.append(k)
+                raw.append(k)
+    rows = [[str(rec.get(h, "")) for h in heads] for rec in records]
+    return raw, rows
+
+
+def append_sheet(drive, file_id, records):
+    from googleapiclient.discovery import build
+    sheets = build("sheets", "v4", credentials=drive.svc._http.credentials, cache_discovery=False)
+    meta = sheets.spreadsheets().get(spreadsheetId=file_id, fields="sheets.properties.title").execute()
+    quoted = "'" + meta["sheets"][0]["properties"]["title"].replace("'", "''") + "'"
+    table = sheets.spreadsheets().values().get(spreadsheetId=file_id, range=quoted).execute().get("values", [])
+    heads, rows = new_cells(table, records)
+    if not table or heads != table[0]:
+        sheets.spreadsheets().values().update(spreadsheetId=file_id, range=f"{quoted}!A1",
+                                              valueInputOption="RAW", body={"values": [heads]}).execute()
+    sheets.spreadsheets().values().append(spreadsheetId=file_id, range=f"{quoted}!A1", valueInputOption="RAW",
+                                          insertDataOption="INSERT_ROWS", body={"values": rows}).execute()
+
+
+def append_file(drive, cat, records, work):
+    path = photos.download_catalogue(drive, cat, work)
+    if path.suffix == ".csv":
+        table = list(csv.reader(io.StringIO(path.read_text(encoding="utf-8-sig"))))
+        heads, rows = new_cells(table, records)
+        buf = io.StringIO()
+        csv.writer(buf).writerows([heads] + table[1:] + rows)
+        data, mime = buf.getvalue().encode("utf-8"), "text/csv"
+    else:
+        import openpyxl
+        wb = openpyxl.load_workbook(path)
+        ws = wb.worksheets[0]
+        table = [["" if v is None else str(v) for v in row] for row in ws.iter_rows(values_only=True)]
+        heads, rows = new_cells(table, records)
+        for c, h in enumerate(heads, start=1):
+            ws.cell(row=1, column=c, value=h)
+        for r in rows:
+            ws.append(r)
+        buf = io.BytesIO()
+        wb.save(buf)
+        data, mime = buf.getvalue(), XLSX
+    drive.update(cat["id"], data, mime)
+
+
+def append(drive, cat, records, work):
+    """Add catalogue rows ({column: value}) at the end of the catalogue (a Google Sheet, .xlsx or .csv)."""
+    if not records:
+        return
+    if cat["mimeType"] == photos.SHEET:
+        append_sheet(drive, cat["id"], records)
+    else:
+        append_file(drive, cat, records, work)
