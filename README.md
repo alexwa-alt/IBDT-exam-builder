@@ -50,6 +50,7 @@ Google Drive (staff only)            GitHub Actions (nightly, or on demand)     
 questions/<id>/question.yaml  ──►  fetch_drive.py → syllabus_import.py → build_bank.py  ──►  encrypted site
 syllabus/DT_IB_Strands.xlsx          → encrypt_site.py (staff password)                       (login screen)
 review/DT_bank_review_pack.pdf ◄──  review pack uploaded back to Drive
+review/DT_question_catalogue.xlsx ◄─ question catalogue (bank_catalogue.py) uploaded back to Drive
 ```
 
 | File | What it does |
@@ -58,6 +59,7 @@ review/DT_bank_review_pack.pdf ◄──  review pack uploaded back to Drive
 | `scripts/syllabus_import.py` | Strands workbook → `site/data/dt/syllabus.json` (+ `syllabus_review.json` of workbook problems) |
 | `scripts/build_bank.py` | Checks every question, renders question and markscheme images, writes `build/` and the review pack |
 | `scripts/encrypt_site.py` | Copies `site/` to `public/` and adds every data file and image, encrypted with the staff password |
+| `scripts/bank_catalogue.py` | Writes the question catalogue spreadsheet (see "The question catalogue" below) |
 | `scripts/build_summary.py` | Writes the list of problems shown on each GitHub Actions run page |
 | `site/` | The website: `vault.js` (unlocking), `app.js` (filters, cards, paper list), `paper.js` (PDF) |
 | `.github/workflows/build.yml` | The automatic build and publish |
@@ -116,6 +118,23 @@ A service account is a robot Google account that lets GitHub read the Drive fold
 
 It then runs automatically every night at 02:17 Bangkok time, so edits made in Drive appear the next morning.
 To change the password, edit the `SITE_PASSWORD` secret and run the workflow again.
+
+## The question catalogue
+
+Every nightly build also writes **`review/DT_question_catalogue.xlsx`** in Drive. Open it from Drive (it opens in
+Google Sheets). It has two sheets:
+
+- **Coverage**: how many more questions of each type the bank needs for a number of full papers of each kind
+  (SL/HL, Paper 1/Paper 2). Type the number of papers into the yellow cell (1.5 to start with); **Still to write** shows
+  the gap. Rejected questions are not counted, but drafts are. Underneath, **The bank by type** counts every level
+  and kind of question.
+- **Questions**: one row per question: id, title, level, paper, kind, marks, multiple-choice items, HL content,
+  difficulty, status, build problems, who wrote it, source, topics, syllabus statements, command terms and image
+  source. Use **Data → Create a filter** (or a filter view) to sort and filter it.
+
+The file is replaced each night, so make a copy (**File → Make a copy**) before adding your own notes. The first
+upload creates the file, which needs the `GDRIVE_OAUTH_JSON` secret ("Saving files as you" below); after that the
+robot account just replaces it. To build it on a computer: `python scripts/bank_catalogue.py --source source`.
 
 ## Gemini question generator
 

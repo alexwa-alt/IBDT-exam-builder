@@ -1,4 +1,5 @@
-"""Download the staff-only Google Drive folder (question source + strands workbook), or upload the review pack.
+"""Download the staff-only Google Drive folder (question source + strands workbook), or upload the review pack or
+the question catalogue.
 
 Signs in to Drive one of two ways:
   - as a person (preferred when set): GDRIVE_OAUTH_JSON holds {"client_id", "client_secret", "refresh_token"}
@@ -16,6 +17,8 @@ Environment:
 Usage:
   python scripts/fetch_drive.py [--out source]                        download the folder into source/
   python scripts/fetch_drive.py --upload-review build/review_pack.pdf  replace review/DT_bank_review_pack.pdf
+  python scripts/fetch_drive.py --upload-catalogue build/DT_question_catalogue.xlsx
+                                                                      replace review/DT_question_catalogue.xlsx
 """
 import argparse
 import io
@@ -39,6 +42,8 @@ SKIP_FOLDERS = {"review", "reference", "generation-log", "photos"}   # outputs, 
 # from a skipped folder: the site shows it as cost estimates in the Generate dialog.
 KEEP_FROM_SKIPPED = {"generation-log": "costs.json"}
 REVIEW_FOLDER, REVIEW_NAME = "review", "DT_bank_review_pack.pdf"
+CATALOGUE_NAME = "DT_question_catalogue.xlsx"     # written by scripts/bank_catalogue.py
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ALL = {"supportsAllDrives": True}
 LIST = {"supportsAllDrives": True, "includeItemsFromAllDrives": True}
 
@@ -166,37 +171,46 @@ def fetch(drive, folder_id, out, top=True):
     return count
 
 
-def upload_review(drive, folder_id, path):
+def upload_review(drive, folder_id, path, name=REVIEW_NAME, mimetype="application/pdf"):
+    """Replace review/<name> in Drive with the file at path (or create it the first time)."""
     if not path.exists():
-        fail(f"{path} does not exist; run build_bank.py first.")
+        fail(f"{path} does not exist; run the build first.")
     sub = [f for f in children(drive, folder_id) if f["mimeType"] == FOLDER and f["name"] == REVIEW_FOLDER]
     if not sub:
         fail(f"There is no {REVIEW_FOLDER!r} folder in the Drive folder.")
-    existing = [f for f in children(drive, sub[0]["id"]) if f["name"] == REVIEW_NAME]
-    media = MediaFileUpload(str(path), mimetype="application/pdf", resumable=True)
+    existing = [f for f in children(drive, sub[0]["id"]) if f["name"] == name]
+    media = MediaFileUpload(str(path), mimetype=mimetype, resumable=True)
     try:
         if existing:   # replace the contents, keeping the same file (and its comments and link)
             drive.files().update(fileId=existing[0]["id"], media_body=media, **ALL).execute()
         else:
-            drive.files().create(body={"name": REVIEW_NAME, "parents": [sub[0]["id"]]}, media_body=media,
+            drive.files().create(body={"name": name, "parents": [sub[0]["id"]]}, media_body=media,
                                  fields="id", **ALL).execute()
     except HttpError as e:
+        if e.resp.status == 403 and not existing:
+            fail(f"Could not create {REVIEW_FOLDER}/{name}. The service account can replace files but not create "
+                 f"them in a My Drive folder: add the GDRIVE_OAUTH_JSON secret (README, \"Saving files as you\"), or "
+                 f"upload any file named {name} to {REVIEW_FOLDER}/ once and the next build will replace it.")
         if e.resp.status == 403:
             fail(f"The service account may read the Drive folder but not edit {REVIEW_FOLDER}/. Give it "
-                 f"Contributor (or Content manager) access to that folder to update the review pack.")
+                 f"Contributor (or Content manager) access to that folder to update {name}.")
         raise
-    print(f"uploaded {path} to {REVIEW_FOLDER}/{REVIEW_NAME}")
+    print(f"uploaded {path} to {REVIEW_FOLDER}/{name}")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="source")
     ap.add_argument("--upload-review", metavar="PDF")
+    ap.add_argument("--upload-catalogue", metavar="XLSX")
     args = ap.parse_args()
     drive, folder_id, email = service()
     top = open_folder(drive, folder_id, email)
     if args.upload_review:
         upload_review(drive, folder_id, Path(args.upload_review))
+        return
+    if args.upload_catalogue:
+        upload_review(drive, folder_id, Path(args.upload_catalogue), CATALOGUE_NAME, XLSX)
         return
     out = Path(args.out)
     n = fetch(drive, folder_id, out)
