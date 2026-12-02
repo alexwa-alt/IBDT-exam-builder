@@ -636,3 +636,69 @@ def test_product_list_is_long_and_keeps_the_existing_keys():
     for k in ("cordless-drill", "desk-lamp", "modular-phone", "bike-lock"):    # photos already in the bank
         assert k in keys
     assert cfg["max_waiting"] == 200 and cfg["nightly"]["searches"] >= 1
+
+
+# ---------------------------------------------------------------- collecting filters (after the first nightly test)
+def test_blocked_words_keep_unsuitable_photos_out(monkeypatch):
+    import collect_photos
+    cfg = yaml.safe_load((ROOT / "generator.yaml").read_text())["photo_collect"]
+    blocked = collect_photos.blocked_pattern(cfg["blocked_words"])
+    pages = [_page(1, extra={"ImageDescription": {"value": "Part of Epstein Files released by the DOJ"}}),
+             _page(2, artist="Federal Bureau of Investigation"),
+             _page(3, extra={"Categories": {"value": "Crime scene photographs|Offices"}}),
+             _page(4, extra={"ImageDescription": {"value": "An ergonomic office chair with mesh back"}}),
+             _page(5, extra={"ImageDescription": {"value": "A helmet that protects against head injury"}})]
+    monkeypatch.setattr(collect_photos, "fetch", lambda url, **kw: _commons_reply(pages))
+    got, _ = collect_photos.search("office chair", 5, set(), 1000, blocked=blocked)
+    assert [g["title"] for g in got] == ["File:K4.jpg", "File:K5.jpg"]
+    assert collect_photos.blocked_pattern([]) is None
+    assert not blocked.search("glue gun and smoke alarm")          # whole words only
+
+
+def test_copies_of_a_photo_already_held_are_skipped(monkeypatch):
+    import collect_photos
+    held = "https://commons.wikimedia.org/wiki/File:Wireless_Ergonomic_Keyboard_(2173702909).jpg"
+    titles = {collect_photos.title_key(held)}
+    pages = [_page(1), _page(2)]
+    pages[0]["title"] = "File:Wireless_Ergonomic_Keyboard_(2173702909)_(cropped).jpg"
+    pages[1]["title"] = "File:Another keyboard.jpg"
+    dup = dict(_page(3), title="File:Another_keyboard_(cropped).jpg")      # a copy of one taken in this run
+    monkeypatch.setattr(collect_photos, "fetch", lambda url, **kw: _commons_reply(pages + [dup]))
+    got, _ = collect_photos.search("keyboard", 5, set(), 1000, titles=titles)
+    assert [g["title"] for g in got] == ["File:Another keyboard.jpg"]
+    assert collect_photos.title_key("File:Mouse_(1)_(cropped).JPG") == collect_photos.title_key(
+        "https://commons.wikimedia.org/wiki/File:Mouse_%281%29.jpg") == "mouse (1)"
+
+
+def test_licence_wording_is_left_out_of_the_product_note():
+    import collect_photos
+    assert collect_photos.product_note("I hereby affirm that I am the creator... CC0 1.0 Universal") == ""
+    assert collect_photos.product_note("Own work") == ""
+    assert collect_photos.product_note("A white Monobloc chair in a garden.") == "A white Monobloc chair in a garden."
+
+
+def test_new_search_words_start_a_search_again(tmp_path, monkeypatch):
+    import collect_photos
+    from PIL import Image
+    import io as _io
+    import urllib.parse
+    buf = _io.BytesIO()
+    Image.new("RGB", (2000, 1500), "blue").save(buf, "JPEG")
+    offsets = []
+
+    def fetch(url, **kw):
+        if "api.php" not in url:
+            return buf.getvalue()
+        offsets.append(int(dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))["gsroffset"]))
+        return _commons_reply([_page(1)])
+    monkeypatch.setattr(collect_photos, "fetch", fetch)
+    monkeypatch.setattr(collect_photos.time, "sleep", lambda s: None)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "photo_collect_state.json").write_text(json.dumps(
+        {"hand-crank-radio": {"done": True, "search": "Freeplay wind-up radio"}}))
+    monkeypatch.setattr(sys, "argv", ["collect_photos.py", "--dry-run", "--out", str(out), "--search", "hand crank radio",
+                                      "--per-search", "1"])
+    assert collect_photos.main() == 0
+    state = json.loads((out / "photo_collect_state.json").read_text())
+    assert offsets == [0] and state["hand-crank-radio"]["search"] == "hand crank radio"

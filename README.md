@@ -353,6 +353,12 @@ and `found_on` record the search and the date. The site rebuilds afterwards so t
   out is not tried again; delete its line from that file to start it from the top.
 - Runs started by hand or from the website take `searches_per_run` (5) products and `per_search` (3) photos each
   unless told otherwise, and aren't held back by the 200 limit.
+- **Filters.** Besides the licence and size checks, a photo is skipped if its title, description, author or Wikimedia
+  categories contain one of `photo_collect.blocked_words` (crime, police evidence, weapons, nudity, drugs, alcohol and
+  similar: freely licensed material that is still unsuitable for school; add words freely), or if it is another copy
+  (e.g. "cropped") of a photo already in the bank. Wikimedia descriptions that are only licence wording are left out of
+  `product_note`. Changing a product's search words in `generator.yaml` starts that search again from the top, even if
+  it had run out. Wikimedia's search still returns some wrong products, so check each candidate before approving it.
 - Or type a **search** (e.g. `solar lantern`), optionally with a **product** name and **topics** (e.g. `A3.4, C2.1`),
   to collect photos of one product.
 - It runs on GitHub's computers and identifies itself to Wikimedia with this repository's address, as Wikimedia asks
