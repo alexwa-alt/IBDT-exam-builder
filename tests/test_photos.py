@@ -420,8 +420,11 @@ def test_collect_search_keeps_only_allowed_photos(monkeypatch):
              _page(5, extra={"Restrictions": {"value": "personality"}}), _page(6, artist=""),
              _page(7, licence="CC0", artist=""), _page(8), _page(9)]
     monkeypatch.setattr(collect_photos, "fetch", lambda url, **kw: _commons_reply(pages))
-    got = collect_photos.search("kettle", 3, {"https://commons.wikimedia.org/wiki/File:K8.jpg"}, 1000)
+    got, nxt = collect_photos.search("kettle", 3, {"https://commons.wikimedia.org/wiki/File:K8.jpg"}, 1000)
     assert [g["title"] for g in got] == ["File:K1.jpg", "File:K7.jpg", "File:K9.jpg"]
+    assert nxt == 9                         # three found by the 9th result: the next run starts at the 10th
+    got, nxt = collect_photos.search("kettle", 10, set(), 1000)
+    assert len(got) == 4 and nxt is None    # all looked at, no "continue" in the reply: no more results
     assert got[0]["author"] == "J. Smith" and got[0]["licence"] == "CC BY-SA 4.0"
     assert got[0]["description"] == "A kettle on a table"
 
@@ -528,3 +531,108 @@ def test_site_settings_carry_photo_collect_defaults():
     import encrypt_site
     pc = encrypt_site.site_settings()["photo_collect"]
     assert pc["searches_per_run"] >= 1 and pc["per_search"] >= 1 and pc["searches"] >= 20
+
+
+
+# ---------------------------------------------------------------- nightly collecting (review queue kept topped up)
+def test_collect_search_carries_on_where_it_left_off(monkeypatch):
+    import collect_photos
+    asked = []
+
+    def fetch(url, **kw):
+        import urllib.parse
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
+        off = int(q["gsroffset"])
+        asked.append(off)
+        pages = [_page(off + i, licence="CC BY-NC 4.0") for i in range(1, 21)] if off == 0 else \
+            [_page(off + 1), _page(off + 2), _page(off + 3)]
+        reply = {"query": {"pages": {str(p["index"]): p for p in pages}}}
+        if off == 0:
+            reply["continue"] = {"gsroffset": 20}
+        return json.dumps(reply).encode()
+    monkeypatch.setattr(collect_photos, "fetch", fetch)
+    got, nxt = collect_photos.search("kettle", 2, set(), 1000)
+    assert asked == [0, 20] and len(got) == 2 and nxt == 22     # 20 refused + 2 taken; the 3rd is left for next time
+    got, nxt = collect_photos.search("kettle", 2, set(), 1000, offset=nxt)
+    assert [g["title"] for g in got] == ["File:K23.jpg", "File:K24.jpg"] and nxt == 24
+    got, nxt = collect_photos.search("kettle", 5, set(), 1000, offset=nxt)
+    assert [g["title"] for g in got] == ["File:K25.jpg", "File:K26.jpg", "File:K27.jpg"] and nxt is None
+
+
+def test_choose_searches_counts_hand_added_photos_and_skips_finished():
+    import collect_photos
+    s = [{"key": k} for k in ("drill", "kettle", "lamp", "mouse")]
+    rows = [(2, {"id": "drill", "status": "approved"}), (3, {"found_by": "kettle", "id": "kettle-2"}),
+            (4, {"found_by": "kettle", "status": "rejected"})]
+    state = {"lamp": {"done": True}, "mouse": {"last": "2026-12-01"}}
+    assert [x["key"] for x in collect_photos.choose_searches(s, rows, 3, state)] == ["mouse", "drill", "kettle"]
+    state["mouse"]["last"] = "2026-12-02"
+    rows.append((5, {"found_by": "mouse"}))
+    assert [x["key"] for x in collect_photos.choose_searches(s, rows, 2, state)] == ["drill", "mouse"]
+
+
+def _nightly(tmp_path, monkeypatch, waiting_now, cap, nightly):
+    import collect_photos
+    from PIL import Image
+    import io as _io
+    buf = _io.BytesIO()
+    Image.new("RGB", (2000, 1500), "green").save(buf, "JPEG")
+    calls = []
+
+    def fetch(url, **kw):
+        if "api.php" not in url:
+            return buf.getvalue()
+        calls.append(url)
+        n = len(calls) * 10
+        return _commons_reply([_page(n + i) for i in range(1, 6)])
+    monkeypatch.setattr(collect_photos, "fetch", fetch)
+    monkeypatch.setattr(collect_photos.time, "sleep", lambda s: None)
+    real = yaml.safe_load((ROOT / "generator.yaml").read_text())
+    real["photo_collect"].update(max_waiting=cap, nightly=nightly)
+    monkeypatch.setattr(collect_photos.yaml, "safe_load", lambda text: real)
+    out = tmp_path / "out"
+    out.mkdir()
+    cat = tmp_path / "catalogue.csv"
+    cat.write_text("file,status,found_by\n" + "".join(f"w{i}.jpg,candidate,x\n" for i in range(waiting_now)))
+    monkeypatch.setattr(sys, "argv", ["collect_photos.py", "--dry-run", "--out", str(out), "--scheduled",
+                                      "--catalogue", str(cat)])
+    assert collect_photos.main() == 0
+    new = json.loads((out / "new_rows.json").read_text()) if (out / "new_rows.json").exists() else []
+    return new, calls, out
+
+
+def test_nightly_stops_when_the_queue_is_full(tmp_path, monkeypatch):
+    new, calls, _ = _nightly(tmp_path, monkeypatch, waiting_now=200, cap=200,
+                             nightly={"searches": 8, "per_search": 3, "max_minutes": 40})
+    assert new == [] and calls == []                 # didn't even ask Wikimedia
+
+
+def test_nightly_tops_up_to_the_limit_and_remembers_where_it_got_to(tmp_path, monkeypatch):
+    new, calls, out = _nightly(tmp_path, monkeypatch, waiting_now=195, cap=200,
+                               nightly={"searches": 8, "per_search": 3, "max_minutes": 40})
+    assert len(new) == 5 and len(calls) == 2         # 3 from the first search, 2 from the second, then full
+    assert all(r["status"] == "candidate" for r in new)
+    state = json.loads((out / "photo_collect_state.json").read_text())
+    first, second = new[0]["found_by"], new[-1]["found_by"]
+    assert state[first]["offset"] == 3 and state[second]["offset"] == 2 and state[first]["last"]
+
+
+def test_nightly_takes_its_settings_from_generator_yaml(tmp_path, monkeypatch):
+    new, calls, _ = _nightly(tmp_path, monkeypatch, waiting_now=0, cap=200,
+                             nightly={"searches": 2, "per_search": 1, "max_minutes": 40})
+    assert len(new) == 2 and len(calls) == 2
+
+
+def test_waiting_counts_candidates_only():
+    import collect_photos
+    rows = [(2, {"status": "candidate"}), (3, {"status": "Candidate "}), (4, {"status": "approved"}), (5, {})]
+    assert collect_photos.waiting(rows) == 2
+
+
+def test_product_list_is_long_and_keeps_the_existing_keys():
+    cfg = yaml.safe_load((ROOT / "generator.yaml").read_text())["photo_collect"]
+    keys = [s["key"] for s in cfg["searches"]]
+    assert len(keys) >= 150 and len(keys) == len(set(keys))
+    for k in ("cordless-drill", "desk-lamp", "modular-phone", "bike-lock"):    # photos already in the bank
+        assert k in keys
+    assert cfg["max_waiting"] == 200 and cfg["nightly"]["searches"] >= 1

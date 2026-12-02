@@ -1,10 +1,13 @@
 # Finds open-licence product photos on Wikimedia Commons and adds them to the photo bank (Drive photos/) as
 # candidates. Staff approve or reject them in the website's Photo bank dialog. Started from the website's Generate
-# questions dialog ("Find more photos", an encrypted request) or by hand from the Actions tab.
+# questions dialog ("Find more photos", an encrypted request), by hand from the Actions tab, and every night, when it
+# tops the review queue up to photo_collect.max_waiting photos (generator.yaml) and collects nothing once it is full.
 # Only photo titles, licences and Wikimedia links appear in this public log (all public information anyway).
 name: Collect photos
 
 on:
+  schedule:
+    - cron: '37 20 * * *'      # 03:37 Bangkok time, after the 02:17 site build; it rebuilds the site if it adds photos
   workflow_dispatch:
     inputs:
       request:
@@ -62,6 +65,7 @@ jobs:
           TOPICS: ${{ inputs.topics }}
           SEARCHES: ${{ inputs.searches }}
           PER_SEARCH: ${{ inputs.per_search }}
+          SCHEDULED: ${{ github.event_name == 'schedule' }}
         run: |
           args=()
           [ -n "$SEARCH" ] && args+=(--search "$SEARCH")
@@ -70,6 +74,7 @@ jobs:
           [ -n "$SEARCHES" ] && args+=(--searches "$SEARCHES")
           [ -n "$PER_SEARCH" ] && args+=(--per-search "$PER_SEARCH")
           [ -n "$REQUEST" ] && args+=(--request "$REQUEST")
+          [ "$SCHEDULED" = "true" ] && args+=(--scheduled)   # nightly: top the review queue up to max_waiting
           python scripts/collect_photos.py "${args[@]}"
 
       - name: Rebuild the site (whenever a photo was added)

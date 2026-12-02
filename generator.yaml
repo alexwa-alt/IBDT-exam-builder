@@ -116,40 +116,185 @@ drive:
 # Collect photos (scripts/collect_photos.py, the "Collect photos" workflow): finds open-licence product photos on
 # Wikimedia Commons and adds them to the photo bank as candidates for staff to approve on the website.
 photo_collect:
-  searches_per_run: 5        # searches per run; a run takes the ones with the fewest photos so far
+  searches_per_run: 5        # searches per run started by hand or from the website (the list below, fewest photos first)
   per_search: 3              # new photos to add per search
   min_width: 1000            # pixels; smaller photos print badly
   seconds_between_requests: 4   # Wikimedia limits how fast it may be asked
-  # search: words for Wikimedia; product: the name in the catalogue; topics: syllabus topics it suits.
-  # Add or remove lines freely.
+  # The nightly run (03:37 Bangkok) keeps the review queue topped up: it collects nothing while this many photos are
+  # waiting for review (status "candidate"), and otherwise adds at most enough to reach it. As staff approve or
+  # reject photos, the next nights refill the queue.
+  max_waiting: 200
+  nightly: {searches: 8, per_search: 3, max_minutes: 40}   # at most 24 photos a night, stopping after 40 minutes
+  # key: the search's name (found_by in the catalogue; keep it once used); search: words for Wikimedia; product: the
+  # name in the catalogue; topics: syllabus topics it suits. Add or remove lines freely. A search whose results have
+  # run out is not tried again (generation-log/photo_collect_state.json in Drive; delete a line there to retry it).
   searches:
-    - {search: "cordless drill", product: "cordless drill", topics: "A1.1, A3.3, B3.3"}
-    - {search: "electric kettle", product: "electric kettle", topics: "A3.1, B3.1, C2.1"}
-    - {search: "monobloc plastic chair", product: "plastic stacking (monobloc) chair", topics: "A4.1, B4.1, C4.1, A3.1"}
-    - {search: "bicycle helmet", product: "bicycle helmet", topics: "A1.1, A3.1, C1.1"}
-    - {search: "flat pack furniture", product: "flat-pack furniture", topics: "C2.2, C4.1, B4.1"}
-    - {search: "stainless steel water bottle", product: "stainless steel water bottle", topics: "C2.1, C3.2, B3.1"}
-    - {search: "manual wheelchair", product: "manual wheelchair", topics: "C1.2, A1.1, B1.1"}
-    - {search: "computer mouse", product: "computer mouse", topics: "A1.1, B1.1, A3.4"}
-    - {search: "vegetable peeler", product: "vegetable peeler", topics: "C1.2, A1.1, A3.1"}
-    - {search: "wind-up radio", product: "wind-up radio", topics: "A3.4, B3.4, C2.1"}
-    - {search: "anglepoise desk lamp", product: "adjustable desk lamp", topics: "A3.3, B3.3, A1.1"}
-    - {search: "solar lantern", product: "solar lantern", topics: "A3.4, B3.4, C2.1"}
-    - {search: "kick scooter", product: "kick scooter", topics: "A3.2, B3.2, A3.3"}
-    - {search: "folding bicycle", product: "folding bicycle", topics: "A3.3, B3.3, B1.1"}
-    - {search: "bamboo toothbrush", product: "bamboo toothbrush", topics: "C2.1, B3.1, C3.2"}
-    - {search: "game controller", product: "game controller", topics: "A1.1, A3.4, C1.3"}
-    - {search: "cast iron skillet", product: "cast iron frying pan", topics: "A3.1, A4.1, B3.1"}
-    - {search: "wooden toy train", product: "wooden toy train", topics: "B3.1, C1.1, A3.1"}
-    - {search: "Fairphone disassembled", product: "repairable modular smartphone", topics: "C2.2, C3.2, C4.1"}
-    - {search: "baby stroller", product: "baby stroller", topics: "A3.2, A1.1, B1.1"}
-    - {search: "digital kitchen scale", product: "digital kitchen scale", topics: "A3.4, B3.4"}
-    - {search: "pruning shears secateurs", product: "pruning secateurs", topics: "A3.3, A1.1, B3.3"}
-    - {search: "rotary can opener", product: "rotary can opener", topics: "A3.3, B3.3, C1.2"}
-    - {search: "behind the ear hearing aid", product: "behind-the-ear hearing aid", topics: "C1.2, C1.3, A3.4"}
-    - {search: "electric toothbrush", product: "electric toothbrush", topics: "A3.4, C1.3, A1.1"}
-    - {search: "aluminium step ladder", product: "aluminium step ladder", topics: "A3.2, B3.2, C1.1"}
-    - {search: "french press coffee maker", product: "French press coffee maker", topics: "C3.1, A3.1, B3.1"}
-    - {search: "over-ear headphones", product: "over-ear headphones", topics: "A1.1, C1.3, A3.4"}
-    - {search: "portable water filter straw", product: "portable water filter", topics: "C1.1, B1.1, A2.1"}
-    - {search: "bicycle U-lock", product: "bicycle U-lock", topics: "A3.1, B3.1, C3.1"}
+    - {key: cordless-drill, search: "cordless drill", product: "cordless drill", topics: "A1.1, A3.3, B3.3"}
+    - {key: electric-kettle, search: "electric kettle", product: "electric kettle", topics: "A3.1, B3.1, C2.1"}
+    - {key: monobloc-chair, search: "monobloc plastic chair", product: "plastic stacking (monobloc) chair", topics: "A4.1, B4.1, C4.1, A3.1"}
+    - {key: bicycle-helmet, search: "bicycle helmet", product: "bicycle helmet", topics: "A1.1, A3.1, C1.1"}
+    - {key: flat-pack-furniture, search: "flat pack furniture", product: "flat-pack furniture", topics: "C2.2, C4.1, B4.1"}
+    - {key: steel-water-bottle, search: "stainless steel water bottle", product: "stainless steel water bottle", topics: "C2.1, C3.2, B3.1"}
+    - {key: wheelchair, search: "manual wheelchair", product: "manual wheelchair", topics: "C1.2, A1.1, B1.1"}
+    - {key: computer-mouse, search: "computer mouse", product: "computer mouse", topics: "A1.1, B1.1, A3.4"}
+    - {key: vegetable-peeler, search: "vegetable peeler", product: "vegetable peeler", topics: "C1.2, A1.1, A3.1"}
+    - {key: wind-up-radio, search: "Freeplay wind-up radio", product: "wind-up radio", topics: "A3.4, B3.4, C2.1"}
+    - {key: desk-lamp, search: "anglepoise desk lamp", product: "adjustable desk lamp", topics: "A3.3, B3.3, A1.1"}
+    - {key: solar-lantern, search: "solar garden light", product: "solar light", topics: "A3.4, B3.4, C2.1"}
+    - {key: kick-scooter, search: "kick scooter", product: "kick scooter", topics: "A3.2, B3.2, A3.3"}
+    - {key: folding-bicycle, search: "folding bicycle", product: "folding bicycle", topics: "A3.3, B3.3, B1.1"}
+    - {key: bamboo-toothbrush, search: "bamboo toothbrush", product: "bamboo toothbrush", topics: "C2.1, B3.1, C3.2"}
+    - {key: game-controller, search: "game controller", product: "game controller", topics: "A1.1, A3.4, C1.3"}
+    - {key: cast-iron-pan, search: "cast iron skillet", product: "cast iron frying pan", topics: "A3.1, A4.1, B3.1"}
+    - {key: wooden-toy, search: "wooden toy train", product: "wooden toy", topics: "B3.1, C1.1, A3.1"}
+    - {key: modular-phone, search: "Fairphone", product: "repairable modular smartphone", topics: "C2.2, C3.2, C4.1"}
+    - {key: baby-stroller, search: "pushchair pram", product: "baby pushchair", topics: "A3.2, A1.1, B1.1"}
+    - {key: kitchen-scale, search: "digital kitchen scale", product: "digital kitchen scale", topics: "A3.4, B3.4"}
+    - {key: secateurs, search: "secateurs pruning shears", product: "pruning secateurs", topics: "A3.3, A1.1, B3.3"}
+    - {key: can-opener, search: "can opener", product: "can opener", topics: "A3.3, B3.3, C1.2"}
+    - {key: hearing-aid, search: "behind the ear hearing aid", product: "hearing aid", topics: "C1.2, C1.3, A3.4"}
+    - {key: electric-toothbrush, search: "electric toothbrush", product: "electric toothbrush", topics: "A3.4, C1.3, A1.1"}
+    - {key: step-ladder, search: "aluminium step ladder", product: "step ladder", topics: "A3.2, B3.2, C1.1"}
+    - {key: french-press, search: "french press coffee", product: "French press coffee maker", topics: "C3.1, A3.1, B3.1"}
+    - {key: headphones, search: "headphones", product: "headphones", topics: "A1.1, C1.3, A3.4"}
+    - {key: water-filter, search: "LifeStraw water filter", product: "portable water filter", topics: "C1.1, B1.1, A2.1"}
+    - {key: bike-lock, search: "bicycle U-lock", product: "bicycle U-lock", topics: "A3.1, B3.1, C3.1"}
+    - {key: office-chair, search: "ergonomic office chair", product: "ergonomic office chair", topics: "A1.1, B1.1, A3.3"}
+    - {key: computer-keyboard, search: "ergonomic keyboard", product: "ergonomic computer keyboard", topics: "A1.1, C1.2, B1.1"}
+    - {key: laptop-stand, search: "laptop stand", product: "laptop stand", topics: "A1.1, A3.2, B3.1"}
+    - {key: standing-desk, search: "standing desk", product: "height-adjustable standing desk", topics: "A1.1, A3.3, B1.1"}
+    - {key: baby-car-seat, search: "child car seat", product: "child car seat", topics: "A1.1, C1.1, A3.2"}
+    - {key: walking-frame, search: "walking frame rollator", product: "walking frame (rollator)", topics: "C1.2, A1.1, A3.2"}
+    - {key: walking-cane, search: "walking stick cane", product: "walking stick", topics: "C1.2, A1.1, A3.1"}
+    - {key: grab-rail, search: "grab bar bathroom", product: "bathroom grab rail", topics: "C1.2, A1.1, C1.1"}
+    - {key: reading-glasses, search: "reading glasses", product: "reading glasses", topics: "A1.1, C1.2, A3.1"}
+    - {key: garden-kneeler, search: "garden kneeler", product: "garden kneeler", topics: "A1.1, C1.2, B1.1"}
+    - {key: kitchen-knife, search: "chef's knife", product: "kitchen knife", topics: "A1.1, A3.1, A4.1"}
+    - {key: garlic-press, search: "garlic press", product: "garlic press", topics: "A3.3, B3.3, C1.2"}
+    - {key: corkscrew, search: "lever corkscrew", product: "corkscrew", topics: "A3.3, B3.3, A1.1"}
+    - {key: salad-spinner, search: "salad spinner", product: "salad spinner", topics: "A3.3, B3.3, B1.1"}
+    - {key: hand-whisk, search: "rotary egg beater", product: "hand-cranked egg beater", topics: "A3.3, B3.3, C2.1"}
+    - {key: stand-mixer, search: "stand mixer kitchen", product: "food mixer", topics: "A3.3, A3.4, C3.1"}
+    - {key: toaster, search: "pop-up toaster", product: "toaster", topics: "A3.4, B3.4, C2.2"}
+    - {key: blender, search: "kitchen blender", product: "blender", topics: "A3.3, A3.4, C3.1"}
+    - {key: microwave-oven, search: "microwave oven", product: "microwave oven", topics: "A3.4, C2.1, C3.2"}
+    - {key: pressure-cooker, search: "pressure cooker", product: "pressure cooker", topics: "A3.1, C1.1, A3.2"}
+    - {key: rice-cooker, search: "rice cooker", product: "rice cooker", topics: "A3.4, B3.4, C2.1"}
+    - {key: coffee-grinder, search: "manual coffee grinder", product: "coffee grinder", topics: "A3.3, B3.3, A1.1"}
+    - {key: moka-pot, search: "moka pot", product: "moka pot (stovetop coffee maker)", topics: "A3.1, A4.1, C3.1"}
+    - {key: teapot, search: "ceramic teapot", product: "teapot", topics: "A3.1, A4.1, B3.1"}
+    - {key: lunch-box, search: "bento lunch box", product: "lunch box", topics: "C2.1, B3.1, A3.1"}
+    - {key: reusable-cup, search: "reusable coffee cup", product: "reusable coffee cup", topics: "C2.1, C3.2, B3.1"}
+    - {key: glass-bottle, search: "glass bottle", product: "glass bottle", topics: "A3.1, A4.1, C2.2"}
+    - {key: aluminium-can, search: "aluminium drink can", product: "aluminium drink can", topics: "A4.1, B4.1, C2.2"}
+    - {key: pet-bottle, search: "plastic bottle PET", product: "plastic drinks bottle", topics: "C2.1, C2.2, A3.1"}
+    - {key: paper-cup, search: "paper cup", product: "disposable paper cup", topics: "C2.1, C3.2, B3.1"}
+    - {key: egg-box, search: "egg carton", product: "moulded pulp egg box", topics: "A4.1, C2.1, B3.1"}
+    - {key: cardboard-box, search: "corrugated cardboard box", product: "corrugated cardboard box", topics: "A3.1, C2.2, B4.1"}
+    - {key: shopping-trolley, search: "shopping cart", product: "shopping trolley", topics: "A1.1, A3.2, B4.1"}
+    - {key: wheelbarrow, search: "wheelbarrow", product: "wheelbarrow", topics: "A3.3, A3.2, A1.1"}
+    - {key: garden-hose-reel, search: "hose reel", product: "garden hose reel", topics: "A3.3, B3.3, B1.1"}
+    - {key: watering-can, search: "watering can", product: "watering can", topics: "A1.1, A4.1, A3.1"}
+    - {key: lawn-mower, search: "push lawn mower", product: "lawn mower", topics: "A3.3, C2.1, A1.1"}
+    - {key: hand-saw, search: "hand saw", product: "hand saw", topics: "A3.1, A1.1, A4.1"}
+    - {key: claw-hammer, search: "claw hammer", product: "claw hammer", topics: "A1.1, A3.1, A3.3"}
+    - {key: adjustable-spanner, search: "adjustable spanner wrench", product: "adjustable spanner", topics: "A3.3, A1.1, A3.1"}
+    - {key: screwdriver-set, search: "screwdriver set", product: "screwdriver set", topics: "A1.1, A3.1, C1.2"}
+    - {key: multitool, search: "multi-tool pliers", product: "multi-tool", topics: "A3.3, B3.3, A1.1"}
+    - {key: tape-measure, search: "tape measure", product: "tape measure", topics: "A3.3, B3.3, A1.1"}
+    - {key: spirit-level, search: "spirit level", product: "spirit level", topics: "A3.1, C3.1, B1.1"}
+    - {key: glue-gun, search: "hot glue gun", product: "hot glue gun", topics: "A2.2, B2.2, A3.4"}
+    - {key: 3d-printer, search: "3D printer", product: "3D printer", topics: "A2.2, B2.2, A4.1"}
+    - {key: 3d-printed-part, search: "3D printed part", product: "3D-printed part", topics: "A2.2, B2.2, A4.1"}
+    - {key: laser-cutter, search: "laser cutter", product: "laser cutter", topics: "A4.1, B4.1, A2.2"}
+    - {key: cnc-router, search: "CNC router", product: "CNC router", topics: "A4.1, B4.1, C4.1"}
+    - {key: lathe, search: "metal lathe", product: "lathe", topics: "A4.1, B4.1, A3.3"}
+    - {key: injection-moulding, search: "injection moulding machine", product: "injection moulding machine", topics: "A4.1, B4.1, C4.1"}
+    - {key: lego-bricks, search: "Lego bricks", product: "toy building bricks", topics: "A4.1, C4.1, B4.1"}
+    - {key: cardboard-prototype, search: "cardboard prototype", product: "cardboard prototype model", topics: "A2.2, B2.2, B2.1"}
+    - {key: foam-model, search: "foam model prototype", product: "foam prototype model", topics: "A2.2, B2.2, B2.1"}
+    - {key: design-sketch, search: "design sketch product", product: "product design sketches", topics: "B2.1, B2.2, A2.2"}
+    - {key: clay-model, search: "clay model car design", product: "clay styling model", topics: "A2.2, B2.2, B2.1"}
+    - {key: user-testing, search: "usability testing", product: "user testing session", topics: "A2.1, B1.1, B2.1"}
+    - {key: smartphone, search: "smartphone", product: "smartphone", topics: "A3.4, C2.2, C3.2"}
+    - {key: smartwatch, search: "smartwatch", product: "smartwatch", topics: "A3.4, C1.3, A1.1"}
+    - {key: wireless-earbuds, search: "wireless earbuds", product: "wireless earbuds", topics: "A3.4, C2.2, C1.3"}
+    - {key: tablet-computer, search: "tablet computer", product: "tablet computer", topics: "A3.4, C3.2, A1.1"}
+    - {key: laptop-teardown, search: "laptop disassembled", product: "laptop (taken apart)", topics: "C2.2, C4.1, A3.4"}
+    - {key: e-reader, search: "e-book reader", product: "e-book reader", topics: "A3.4, C1.3, C3.1"}
+    - {key: digital-camera, search: "digital camera", product: "digital camera", topics: "A3.4, A1.1, C3.1"}
+    - {key: smart-speaker, search: "smart speaker", product: "smart speaker", topics: "A3.4, C1.3, C1.1"}
+    - {key: power-bank, search: "power bank", product: "portable power bank", topics: "A3.4, B3.4, C2.1"}
+    - {key: usb-charger, search: "USB charger", product: "USB charger", topics: "A3.4, C2.2, C4.1"}
+    - {key: led-bulb, search: "LED light bulb", product: "LED light bulb", topics: "A3.4, C2.1, C3.2"}
+    - {key: torch, search: "LED flashlight", product: "torch (flashlight)", topics: "A3.4, B3.4, A1.1"}
+    - {key: smoke-alarm, search: "smoke detector", product: "smoke alarm", topics: "A3.4, B3.4, C1.1"}
+    - {key: thermostat, search: "smart thermostat", product: "smart thermostat", topics: "A3.4, C2.1, C1.3"}
+    - {key: digital-thermometer, search: "digital thermometer", product: "digital thermometer", topics: "A3.4, B3.4, C1.2"}
+    - {key: calculator, search: "electronic calculator", product: "electronic calculator", topics: "A3.4, A1.1, C3.1"}
+    - {key: remote-control, search: "remote control", product: "TV remote control", topics: "A1.1, C1.2, A3.4"}
+    - {key: arduino, search: "Arduino board", product: "microcontroller board", topics: "A3.4, B3.4, A2.2"}
+    - {key: circuit-board, search: "printed circuit board", product: "printed circuit board", topics: "A3.4, A4.1, C2.2"}
+    - {key: electric-motor, search: "small electric motor", product: "small electric motor", topics: "A3.3, A3.4, B3.3"}
+    - {key: gear-train, search: "gear train", product: "gear train", topics: "A3.3, B3.3"}
+    - {key: bicycle-gears, search: "bicycle derailleur", product: "bicycle derailleur gears", topics: "A3.3, B3.3, C3.1"}
+    - {key: bicycle-brake, search: "bicycle disc brake", product: "bicycle disc brake", topics: "A3.3, B3.3, C1.1"}
+    - {key: cargo-bike, search: "cargo bike", product: "cargo bicycle", topics: "B1.1, C2.1, A3.2"}
+    - {key: electric-bike, search: "electric bicycle", product: "electric bicycle", topics: "A3.4, C2.1, B3.4"}
+    - {key: skateboard, search: "skateboard", product: "skateboard", topics: "A3.1, A3.2, B3.1"}
+    - {key: roller-skates, search: "inline skates", product: "inline skates", topics: "A1.1, A3.3, B3.1"}
+    - {key: tent, search: "dome tent", product: "camping tent", topics: "A3.2, B3.2, A3.1"}
+    - {key: camping-stove, search: "camping stove", product: "camping stove", topics: "A3.1, C1.1, B1.1"}
+    - {key: folding-chair, search: "folding chair", product: "folding chair", topics: "A3.3, A3.2, B3.2"}
+    - {key: deck-chair, search: "deckchair", product: "deckchair", topics: "A3.3, A1.1, A3.1"}
+    - {key: bean-bag, search: "bean bag chair", product: "bean bag", topics: "A1.1, A3.1, B3.1"}
+    - {key: bunk-bed, search: "bunk bed", product: "bunk bed", topics: "A3.2, B3.2, C1.1"}
+    - {key: high-chair, search: "baby high chair", product: "baby high chair", topics: "A1.1, C1.1, A3.2"}
+    - {key: baby-bottle, search: "baby bottle", product: "baby feeding bottle", topics: "A3.1, C1.1, A1.1"}
+    - {key: childrens-cutlery, search: "children's cutlery", product: "children's cutlery", topics: "A1.1, C1.2, A3.1"}
+    - {key: umbrella, search: "umbrella", product: "umbrella", topics: "A3.3, A3.2, A3.1"}
+    - {key: backpack, search: "backpack", product: "backpack", topics: "A1.1, A3.1, B1.1"}
+    - {key: suitcase, search: "wheeled suitcase", product: "wheeled suitcase", topics: "A1.1, A3.1, A3.3"}
+    - {key: sunglasses, search: "sunglasses", product: "sunglasses", topics: "A3.1, A1.1, C1.3"}
+    - {key: running-shoe, search: "running shoe", product: "running shoe", topics: "A1.1, A3.1, C2.2"}
+    - {key: flip-flops, search: "flip-flops", product: "flip-flops", topics: "A3.1, A4.1, C2.1"}
+    - {key: cycle-light, search: "bicycle light", product: "bicycle light", topics: "A3.4, C1.1, B3.4"}
+    - {key: hi-vis-vest, search: "high-visibility vest", product: "high-visibility vest", topics: "C1.1, A3.1, B1.1"}
+    - {key: ear-defenders, search: "ear defenders", product: "ear defenders", topics: "A1.1, C1.1, A3.1"}
+    - {key: safety-goggles, search: "safety goggles", product: "safety goggles", topics: "C1.1, A1.1, A3.1"}
+    - {key: fire-extinguisher, search: "fire extinguisher", product: "fire extinguisher", topics: "C1.1, A3.1, B1.1"}
+    - {key: first-aid-kit, search: "first aid kit", product: "first aid kit", topics: "C1.1, B1.1, C1.2"}
+    - {key: crutches, search: "crutches", product: "crutches", topics: "C1.2, A1.1, A3.1"}
+    - {key: prosthetic-leg, search: "prosthetic leg", product: "prosthetic leg", topics: "C1.2, A1.1, A3.1"}
+    - {key: braille-sign, search: "braille signage", product: "braille sign", topics: "C1.2, C1.1, B1.1"}
+    - {key: tactile-paving, search: "tactile paving", product: "tactile paving", topics: "C1.2, C1.1, B1.1"}
+    - {key: pill-organiser, search: "pill organizer", product: "pill organiser", topics: "C1.2, A1.1, B1.1"}
+    - {key: easy-grip-cutlery, search: "adaptive cutlery", product: "easy-grip cutlery", topics: "C1.2, A1.1, B1.1"}
+    - {key: mobility-scooter, search: "mobility scooter", product: "mobility scooter", topics: "C1.2, A3.4, A1.1"}
+    - {key: bus-shelter, search: "bus shelter", product: "bus shelter", topics: "A3.2, C1.1, B1.1"}
+    - {key: park-bench, search: "park bench", product: "park bench", topics: "A3.1, A3.2, A1.1"}
+    - {key: bike-rack, search: "bicycle parking rack", product: "bicycle parking rack", topics: "A3.2, C2.1, B1.1"}
+    - {key: recycling-bins, search: "recycling bins", product: "recycling bins", topics: "C2.1, C2.2, B1.1"}
+    - {key: compost-bin, search: "compost bin", product: "compost bin", topics: "C2.1, C2.2, A3.1"}
+    - {key: water-tap, search: "water tap faucet", product: "tap (faucet)", topics: "A3.3, A1.1, C2.1"}
+    - {key: toilet, search: "dual flush toilet", product: "dual-flush toilet", topics: "C2.1, A3.3, B1.1"}
+    - {key: shower-head, search: "shower head", product: "shower head", topics: "C2.1, A4.1, B1.1"}
+    - {key: bathroom-scale, search: "bathroom scale", product: "bathroom scale", topics: "A3.4, A1.1, B3.4"}
+    - {key: hair-dryer, search: "hair dryer", product: "hair dryer", topics: "A3.4, A1.1, C1.1"}
+    - {key: electric-shaver, search: "electric shaver", product: "electric shaver", topics: "A3.4, A1.1, A3.3"}
+    - {key: vacuum-cleaner, search: "vacuum cleaner", product: "vacuum cleaner", topics: "A3.4, A3.3, C3.1"}
+    - {key: iron, search: "clothes iron", product: "clothes iron", topics: "A3.4, A1.1, C1.1"}
+    - {key: washing-machine, search: "washing machine", product: "washing machine", topics: "A3.4, C2.1, C3.2"}
+    - {key: refrigerator, search: "refrigerator", product: "refrigerator", topics: "C2.1, C3.2, A3.4"}
+    - {key: ceiling-fan, search: "ceiling fan", product: "ceiling fan", topics: "A3.3, A3.4, C2.1"}
+    - {key: door-handle, search: "door handle lever", product: "door handle", topics: "A1.1, C1.2, A3.1"}
+    - {key: padlock, search: "padlock", product: "padlock", topics: "A3.3, A3.1, C3.1"}
+    - {key: key-cutting, search: "key", product: "key and lock", topics: "A3.3, A4.1, C1.1"}
+    - {key: stapler, search: "stapler", product: "stapler", topics: "A3.3, B3.3, A1.1"}
+    - {key: hole-punch, search: "hole punch", product: "hole punch", topics: "A3.3, B3.3, A1.1"}
+    - {key: pencil-sharpener, search: "pencil sharpener", product: "pencil sharpener", topics: "A3.3, A1.1, A4.1"}
+    - {key: fountain-pen, search: "fountain pen", product: "fountain pen", topics: "A3.1, A4.1, C3.1"}
+    - {key: scissors, search: "scissors", product: "scissors", topics: "A1.1, A3.3, C1.2"}
+    - {key: paper-clip, search: "paper clip", product: "paper clip", topics: "A3.1, A4.1, C4.1"}
+    - {key: clothes-peg, search: "clothes peg", product: "clothes peg", topics: "A3.3, A4.1, C4.1"}
+    - {key: coat-hanger, search: "coat hanger", product: "coat hanger", topics: "A3.1, A4.1, C2.1"}
