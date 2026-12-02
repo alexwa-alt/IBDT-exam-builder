@@ -252,3 +252,127 @@ def test_load_drive_exports_the_google_sheet(tmp_path, monkeypatch):
     assert got == [("s1", fetch_drive.EXPORTS[sheet][0])]
     tree["P"] = tree["P"][1:]
     assert photos.load_drive(FakeDrive(), tmp_path)[1][0].startswith("photos/ has no catalogue")
+
+
+# ---------------------------------------------------------------- the website: photo_site.py and photo_review.py
+def test_photo_site_builds_catalogue_and_previews(tmp_path):
+    import photo_site
+    d = bank_dir(tmp_path, [
+        f"kettle.jpg,Steel Kettle,electric kettle,Steel body,A1.1,J. Smith,CC BY-SA 4.0,{WIKI},,",
+        "chair.jpg,,stacking chair,,,,CC0,,,candidate",
+        "drill.jpg,,cordless drill,,,,CC BY-NC 4.0,,,",
+        "gone.jpg,,toaster,,,,CC0,,,retired"])
+    src = tmp_path / "source" / "questions" / "q1"
+    src.mkdir(parents=True)
+    (src / "question.yaml").write_text("id: q1\nstatus: draft\nsource: {photo_id: steel-kettle}\n")
+    cat, files = photos.local_files(d)
+    out = tmp_path / "build"
+    data = photo_site.build(photos.rows_from_file(cat), files, lambda ref, dest: dest.write_bytes(Path(ref).read_bytes()),
+                            tmp_path / "source", out)
+    got = {p["id"]: p for p in data["photos"]}
+    assert got["steel-kettle"]["status"] == "approved" and got["steel-kettle"]["uses"] == 1
+    assert got["steel-kettle"]["thumb"] == "photos/steel-kettle.jpg" and (out / "photos" / "steel-kettle.jpg").exists()
+    assert got["chair"]["status"] == "candidate" and got["chair"]["problem"] is None
+    assert "not allowed" in got["drill"]["problem"] and got["gone"]["status"] == "retired"
+    assert "thumb" not in got["gone"]                           # its file isn't in the folder
+    from PIL import Image
+    assert max(Image.open(out / "photos" / "chair.jpg").size) <= photo_site.THUMB
+    assert json.loads((out / "data" / "photos.json").read_text())["photos"][0]["id"] == "steel-kettle"
+
+
+def test_encrypt_site_includes_the_photo_bank(tmp_path, monkeypatch):
+    import encrypt_site
+    build = tmp_path / "build"
+    (build / "data").mkdir(parents=True)
+    for f in encrypt_site.DATA_FILES:
+        (build / "data" / f).write_text("[]" if f == "questions.json" else "{}")
+    (build / "photos").mkdir()
+    _jpeg(build / "photos" / "kettle.jpg")
+    (build / "data" / "photos.json").write_text(json.dumps({"photos": [{"id": "kettle", "thumb": "photos/kettle.jpg"}]}))
+    monkeypatch.setenv("SITE_PASSWORD", "pw-123456")
+    monkeypatch.setattr(sys, "argv", ["encrypt_site.py", "--build", str(build), "--out", str(tmp_path / "public")])
+    encrypt_site.main()
+    lock = json.loads((tmp_path / "public" / "data" / "lock.json").read_text())
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    import base64
+    key = encrypt_site.derive_key("pw-123456", base64.b64decode(lock["salt"]))
+    blob = (tmp_path / "public" / "data" / "enc" / lock["index"]).read_bytes()
+    index = json.loads(AESGCM(key).decrypt(blob[:12], blob[12:], None))
+    assert {"photos.json", "photos/kettle.jpg"} <= set(index["files"])
+    assert not list((tmp_path / "public").rglob("*.jpg"))
+
+
+def test_photo_review_changes_cells():
+    import datetime
+    import photo_review
+    table = [["File", "ID", "Licence", "Status"], ["kettle.jpg", "Steel Kettle", "CC0", ""],
+             ["chair.jpg", "", "CC0", "candidate"], [], ["drill.jpg", "", "CC0"]]
+    cells, missing = photo_review.changes(table, [
+        {"id": "chair", "status": "approved", "reason": ""},
+        {"id": "steel-kettle", "status": "retired", "reason": "  too  blurry "},
+        {"id": "toaster", "status": "approved"}], "A. Teacher", datetime.date(2026, 12, 2))
+    assert missing == ["toaster"]
+    assert cells[(0, 4)] == "reviewed_by" and cells[(0, 5)] == "reviewed_on" and cells[(0, 6)] == "review_note"
+    assert cells[(2, 3)] == "approved" and cells[(2, 4)] == "A. Teacher" and cells[(2, 5)] == "2026-12-02"
+    assert cells[(1, 3)] == "retired" and cells[(1, 6)] == "too blurry"
+    assert (0, 3) not in cells                                  # status already had a column
+    assert photo_review.column_letter(0) == "A" and photo_review.column_letter(27) == "AB"
+
+
+def test_photo_review_edits_a_csv_catalogue(tmp_path, monkeypatch):
+    import photo_review
+    d = bank_dir(tmp_path, ["kettle.jpg,,kettle,,,,CC0,,,candidate"])
+    saved = {}
+
+    class FakeDrive:
+        def update(self, fid, data, mime):
+            saved["data"], saved["mime"] = data, mime
+    monkeypatch.setattr(photos, "find_drive", lambda drive: ({"id": "c1", "name": "catalogue.csv",
+                                                              "mimeType": "text/csv"}, {}))
+    monkeypatch.setattr(photos, "download_catalogue", lambda drive, cat, work: d / "catalogue.csv")
+    missing = photo_review.apply(FakeDrive(), [{"id": "kettle", "status": "approved", "reason": ""},
+                                               {"id": "kettle", "status": "bogus"}], "A. Teacher", tmp_path)
+    assert missing == [] and saved["mime"] == "text/csv"
+    rows = photos.rows_from_file(_write(tmp_path / "out.csv", saved["data"]))
+    assert rows[0][1]["status"] == "approved" and rows[0][1]["reviewed_by"] == "A. Teacher"
+    usable, _ = photos.entries(rows, {"kettle.jpg": "x"})
+    assert [e["id"] for e in usable] == ["kettle"]
+
+
+def _write(path, data):
+    path.write_bytes(data)
+    return path
+
+
+def test_review_request_with_photos_reaches_photo_review(monkeypatch):
+    import review_apply
+    import request_crypto
+    import time
+    import photo_review
+    got = {}
+    monkeypatch.setenv("SITE_PASSWORD", "pw-123456")
+    req = request_crypto.seal_request({"kind": "review", "sent": time.time() * 1000, "by": "A. Teacher", "items": [],
+                                       "photos": [{"id": "kettle", "status": "approved"},
+                                                  {"id": "Bad Id!", "status": "approved"}]},
+                                      "pw-123456", b"0123456789abcdef", 100_000)
+    import generator.drive as gd
+    monkeypatch.setattr(gd, "Drive", lambda: object())
+    monkeypatch.setattr(photo_review, "apply", lambda drive, ok, by, work: got.update(ok=ok, by=by) or [])
+    monkeypatch.setattr(sys, "argv", ["review_apply.py", "--request", req])
+    assert review_apply.main() == 0
+    assert got["ok"] == [{"id": "kettle", "status": "approved", "reason": ""}] and got["by"] == "A. Teacher"
+
+
+def test_site_request_for_any_bank_photo(tmp_path, monkeypatch):
+    rows = [f"kettle.jpg,Steel Kettle,kettle,,C1.1,J. Smith,CC BY 4.0,{WIKI},,"]   # topics don't match the target
+    qdirs, _ = dry_run(tmp_path, monkeypatch, "--bank-photo", "any", rows=rows)
+    assert yaml.safe_load((qdirs[0] / "question.yaml").read_text())["source"]["photo_id"] == "steel-kettle"
+
+
+def test_options_from_request_reads_bank_photo(tmp_path, monkeypatch):
+    import argparse
+    monkeypatch.setattr("request_crypto.open_request", lambda text, kind: {"kind": "generate", "bank_photo": "any",
+                                                                          "case_study": "R1"})
+    args = argparse.Namespace(request="x", photo=None)
+    generate.options_from_request(args, tmp_path)
+    assert args.bank_photo == "any" and args.case_study is None

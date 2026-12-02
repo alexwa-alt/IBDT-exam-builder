@@ -60,6 +60,9 @@ review/DT_bank_review_pack.pdf ◄──  review pack uploaded back to Drive
 | `.github/workflows/build.yml` | The automatic build and publish |
 | `scripts/generator/` | The Gemini question generator (see "Gemini question generator" below) |
 | `scripts/generator/photos.py` | Reads the photo bank (Drive `photos/`) and chooses a photo for a question |
+| `scripts/photo_site.py` | Puts the photo bank's catalogue and small previews into the site (nightly build) |
+| `scripts/photo_review.py` | Saves the website's photo decisions (Approve, Reject, Retire) in the catalogue |
+| `site/photos.js` | The website's photo-bank picker (Generate dialog) and Photo bank dialog |
 | `scripts/review_apply.py` | Saves review decisions made on the website into Drive |
 | `scripts/request_crypto.py` | Opens the encrypted requests the website's Generate and Review buttons send |
 | `site/staff.js` | The website's Generate questions dialog and Review buttons |
@@ -268,9 +271,34 @@ To ask for one photo, type `photo:` and its id in the **case_study** box when ru
 **Generate questions with Claude**), e.g. `photo:steel-kettle`. Naming a past-paper case study, or uploading a photo
 on the website, leaves the bank out of that run.
 
-**Access.** The robot account reads `photos` with the Viewer access it already has on the bank folder. The nightly
-site build never downloads the photos (only the generator does, one at a time), so a large bank doesn't slow it down.
-Anyone who can edit the Drive folder can add, approve or retire photos in the catalogue Sheet.
+**On the website.** Staff with the password see two things (both need the website buttons, step 4 of "Setting up
+the generator"):
+- **Generate questions… → A photo from the photo bank** shows the approved photos, with a topic filter and how many
+  questions each has been used for. Pick one, or **Let the generator choose** (the approved photo that best suits the
+  syllabus statements, even if it has been used before).
+- **Photo bank…** (top right) lists the photos under **Waiting for review** (status `candidate`), **Approved**, and
+  **Retired or rejected**, each with its preview, licence, author, a link to its source page, its topics and any
+  problem that stops it being used. **Approve** and **Reject** (with a reason) are offered for photos waiting for
+  review, **Retire** for approved ones (e.g. once it has been used enough), and **Approve** again for retired ones.
+  Decisions collect in **Decisions to send**; type your name and press **Send decisions**. The **Apply reviews**
+  workflow writes each one into the catalogue (the `status` cell, plus `reviewed_by`, `reviewed_on` and
+  `review_note` columns it adds at the end if they're missing) and rebuilds the site.
+
+The nightly build (`scripts/photo_site.py`) makes a small preview of every photo in the catalogue and encrypts the
+previews and the catalogue into the site, like the questions. If the photo bank can't be read the site still
+publishes, without it.
+
+**Access (once).** The robot account reads `photos` with the Viewer access it already has on the bank folder, which is
+all the generator and the nightly build need. For the website's **Send decisions** it must also edit the catalogue:
+1. In Drive, open the `catalogue` Sheet → **Share** → add the robot account's address (it ends in
+   `iam.gserviceaccount.com`) as **Editor**. (With a `catalogue.xlsx` or `.csv` instead, give it **Contributor** on
+   the `photos` folder.)
+2. In <https://console.cloud.google.com>, choose the robot account's project → **APIs & Services** → **Library** →
+   search **Google Sheets API** → **Enable**. The decisions are written cell by cell, so other edits to the Sheet are
+   never overwritten.
+
+If either step is missing, the Apply reviews run page says which. Anyone who can edit the Drive folder can still
+add, approve or retire photos directly in the Sheet.
 
 ### Writing questions with Claude (hand-started, owner approval)
 A second generator writes questions with **Claude** (Anthropic's model) instead of Gemini. It usually gets more

@@ -154,6 +154,7 @@ async function enter() {
   refresh();
   renderPaper();
   if (typeof Staff !== 'undefined') await Staff.afterEnter();
+  if (typeof Photos !== 'undefined') await Photos.afterEnter();
 }
 
 // ------------------------------------------------------------------ filters

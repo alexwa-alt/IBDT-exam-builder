@@ -45,6 +45,15 @@ jobs:
           python scripts/build_bank.py --source source || echo "Some questions had errors; see the summary."
           python scripts/build_summary.py >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Read the photo bank
+        # Its catalogue and small previews, for the site's Generate and Photo bank dialogs. If this fails the
+        # site still publishes, without the photo bank.
+        continue-on-error: true
+        env:
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+        run: python scripts/photo_site.py --source source --build build
+
       - name: Encrypt the site
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}

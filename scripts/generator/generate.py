@@ -803,6 +803,9 @@ def options_from_request(args, work):
     args.statements = req.get("statements") or None
     args.case_study = req.get("case_study") or None
     args.command_terms = req.get("command_terms") or None
+    bank_photo = str(req.get("bank_photo") or "").strip()
+    if bank_photo:                 # "any" or a photo id from the site's photo-bank picker
+        args.bank_photo, args.case_study = bank_photo[:80], None
     photo = req.get("photo")
     if photo:
         sent = os.environ.get("PHOTO", "")
@@ -848,7 +851,8 @@ def main():
     ap.add_argument("--photo", help="a product photo to base the question on (instead of a case study)")
     ap.add_argument("--product-note", help="with --photo: what the teacher knows about the product")
     ap.add_argument("--photo-credit", help="with --photo: printed under the figure, e.g. 'Photo: A. Teacher'")
-    ap.add_argument("--bank-photo", help="base the question on this photo from the photo bank (its catalogue id)")
+    ap.add_argument("--bank-photo", help="base the question on this photo from the photo bank (its catalogue id), "
+                                         "or 'any' for whichever approved photo suits it best")
     ap.add_argument("--no-bank-photos", action="store_true", help="don't use the photo bank in this run")
     ap.add_argument("--photo-bank", help="local copy of the photos/ folder (default: photos/ in Drive)")
     ap.add_argument("--request", help="encrypted request from the staff site")
@@ -943,7 +947,11 @@ def main():
             summary(f"- Photo bank: {p}")
         if bank_photos:
             say(f"Photo bank: {len(bank_photos)} approved photo(s)")
-        if args.bank_photo and not any(e["id"] == photos.slug(args.bank_photo) for e in bank_photos):
+        if args.bank_photo == photos.ANY and not bank_photos:
+            say("::error::The photo bank has no approved photos yet (photos/catalogue).")
+            return 1
+        if args.bank_photo and args.bank_photo != photos.ANY and \
+                not any(e["id"] == photos.slug(args.bank_photo) for e in bank_photos):
             say(f"::error::Photo {args.bank_photo!r} is not an approved photo in the photo bank (photos/catalogue).")
             return 1
     if not catalogue and not photo and not bank_photos:

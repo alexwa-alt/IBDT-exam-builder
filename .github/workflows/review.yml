@@ -30,7 +30,7 @@ jobs:
           cache: pip
 
       - name: Install
-        run: pip install pyyaml cryptography google-api-python-client google-auth
+        run: pip install pyyaml cryptography google-api-python-client google-auth openpyxl
 
       - name: Save the decisions in Drive
         id: apply

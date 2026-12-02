@@ -30,13 +30,15 @@ from urllib.parse import urlparse
 FOLDER = "photos"
 CATALOGUE = "catalogue"
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp"}
+SHEET = "application/vnd.google-apps.spreadsheet"
 USABLE = {"", "approved", "approve", "ok", "yes"}
 UNUSED = {"candidate", "retired", "rejected", "reject", "no"}
 MAX_CREDIT = 160          # longer credits crowd the figure
 ALIASES = {"license": "licence", "licence_type": "licence", "note": "product_note", "notes": "product_note",
            "source": "source_url", "url": "source_url", "link": "source_url", "photographer": "author",
            "filename": "file", "file_name": "file", "photo": "file", "topic": "topics", "name": "id",
-           "attribution": "credit"}
+           "attribution": "credit", "reviewer": "reviewed_by", "review_date": "reviewed_on",
+           "reason": "review_note"}
 SITES = {"commons.wikimedia.org": "Wikimedia Commons", "upload.wikimedia.org": "Wikimedia Commons",
          "openverse.org": "Openverse", "www.flickr.com": "Flickr", "flickr.com": "Flickr",
          "collection.cooperhewitt.org": "Cooper Hewitt", "www.si.edu": "Smithsonian", "www.rijksmuseum.nl":
@@ -87,8 +89,15 @@ def default_credit(author, licence, url):
 
 
 def parse_topics(text):
-    from catalogue import topic_ids
-    return topic_ids([s for s in re.split(r"[,;/\n]+", str(text or "")) if s.strip()])
+    """Topic ids from 'A1.1, B2.1' or topic names ('Ergonomics'). Light imports: the site build has no pydantic."""
+    from coverage import HL_ONLY_TOPICS, SL_TOPICS
+    from syllabus_import import TOPICS
+    names = {TOPICS[t].lower(): t for t in SL_TOPICS + HL_ONLY_TOPICS if t in TOPICS}
+    found = []
+    for item in re.split(r"[,;/\n]+", str(text or "")):
+        ids = re.findall(r"[ABC]\d\.\d", item.upper()) or [names.get(item.strip().lower())]
+        found += [t for t in ids if t in SL_TOPICS + HL_ONLY_TOPICS and t not in found]
+    return found
 
 
 def rows_from_file(path):
@@ -111,90 +120,130 @@ def rows_from_file(path):
     return rows
 
 
-def entries(rows, files):
-    """Usable photos and the problems found. files: {file name: Drive file id or local path} in photos/.
+def check(rows, files):
+    """Every catalogue row, checked. files: {file name: Drive file id or local path} in photos/.
 
-    Each usable photo: {"id", "file", "ref" (Drive id or path), "product", "note", "topics", "credit", "licence"}."""
-    usable, problems, seen = [], [], set()
+    Each row: {"row" (its row number in the Sheet), "id", "file", "ref" (Drive id or path, None if missing),
+    "status" (approved, candidate, retired or rejected; "" for an unknown status), "problem" (None or why the row
+    can't be used), "product", "note", "topics", "author", "licence", "source_url", "credit", "reviewed_by",
+    "reviewed_on", "review_note"}."""
+    out, seen = [], set()
     lower = {name.lower(): ref for name, ref in files.items()}
     for n, r in rows:
-        status = r.get("status", "").lower()
-        if status in UNUSED:
-            continue
-        where = f"catalogue row {n}"
-        if status not in USABLE:
-            problems.append(f"{where}: status {r.get('status')!r} is not approved, candidate or retired")
-            continue
+        raw = r.get("status", "").lower()
+        status = ("approved" if raw in USABLE else "rejected" if raw in ("rejected", "reject", "no")
+                  else raw if raw in UNUSED else "")
         name = r.get("file", "")
-        if not name:
-            problems.append(f"{where}: no file name")
-            continue
-        pid = slug(r.get("id") or Path(name).stem)
-        where += f" ({pid})"
-        if pid in seen:
-            problems.append(f"{where}: the id is used twice")
-            continue
-        if Path(name).suffix.lower() not in IMAGE_TYPES:
-            problems.append(f"{where}: {name} is not a JPEG, PNG or WebP photo")
-            continue
-        ref = lower.get(name.lower())
-        if ref is None:
-            problems.append(f"{where}: {name} is not in the photos folder")
-            continue
+        pid = slug(r.get("id") or Path(name).stem) or f"row-{n}"
         kind, lname = licence_kind(r.get("licence"))
-        if kind is None:
-            problems.append(f"{where}: licence {r.get('licence') or '(blank)'!r} is not allowed (use CC0, public "
-                            "domain, CC BY, CC BY-SA or Own photo; NC and ND licences are not used)")
-            continue
-        if kind == "by" and not r.get("author") and not r.get("credit"):
-            problems.append(f"{where}: a {lname} photo must credit its author: fill in author or credit")
-            continue
-        if kind == "by" and not r.get("source_url"):
-            problems.append(f"{where}: a {lname} photo needs its source_url (the evidence of its licence)")
-            continue
-        credit = r.get("credit") or default_credit(r.get("author"), r.get("licence"), r.get("source_url"))
-        if len(credit) > MAX_CREDIT:
-            problems.append(f"{where}: the credit is longer than {MAX_CREDIT} characters")
-            continue
+        credit = r.get("credit") or (default_credit(r.get("author"), r.get("licence"), r.get("source_url"))
+                                     if kind else "")
+        ref = lower.get(name.lower()) if name else None
+        if not status:
+            problem = f"status {r.get('status')!r} is not approved, candidate, retired or rejected"
+        elif not name:
+            problem = "no file name"
+        elif pid in seen:
+            problem = "the id is used twice"
+        elif Path(name).suffix.lower() not in IMAGE_TYPES:
+            problem = f"{name} is not a JPEG, PNG or WebP photo"
+        elif ref is None:
+            problem = f"{name} is not in the photos folder"
+        elif kind is None:
+            problem = (f"licence {r.get('licence') or '(blank)'!r} is not allowed (use CC0, public domain, CC BY, "
+                       "CC BY-SA or Own photo; NC and ND licences are not used)")
+        elif kind == "by" and not r.get("author") and not r.get("credit"):
+            problem = f"a {lname} photo must credit its author: fill in author or credit"
+        elif kind == "by" and not r.get("source_url"):
+            problem = f"a {lname} photo needs its source_url (the evidence of its licence)"
+        elif len(credit) > MAX_CREDIT:
+            problem = f"the credit is longer than {MAX_CREDIT} characters"
+        else:
+            problem = None
         seen.add(pid)
-        usable.append({"id": pid, "file": name, "ref": ref, "product": r.get("product", ""),
-                       "note": r.get("product_note", ""), "topics": parse_topics(r.get("topics")),
-                       "credit": credit, "licence": lname or "own photo"})
+        out.append({"row": n, "id": pid, "file": name, "ref": ref, "status": status, "problem": problem,
+                    "product": r.get("product", ""), "note": r.get("product_note", ""),
+                    "topics": parse_topics(r.get("topics")), "author": r.get("author", ""),
+                    "licence": (lname or "own photo") if kind else r.get("licence", ""),
+                    "source_url": r.get("source_url", ""), "credit": credit,
+                    "reviewed_by": r.get("reviewed_by", ""), "reviewed_on": r.get("reviewed_on", ""),
+                    "review_note": r.get("review_note", "")})
+    return out
+
+
+def entries(rows, files):
+    """Usable (approved, problem-free) photos, and the problems of rows that aren't candidates or retired."""
+    usable, problems = [], []
+    for e in check(rows, files):
+        if e["problem"] and e["status"] not in ("candidate", "retired", "rejected"):
+            problems.append(f"catalogue row {e['row']} ({e['id']}): {e['problem']}")
+        elif e["status"] == "approved" and not e["problem"]:
+            usable.append(e)
     return usable, problems
 
 
-def load_local(folder):
-    """A local copy of photos/ (for --photo-bank and tests)."""
+def local_files(folder):
+    """(catalogue path, {image name: path}) of a local copy of photos/."""
     folder = Path(folder)
     cat = next((p for p in sorted(folder.iterdir()) if p.stem.lower() == CATALOGUE
                 and p.suffix.lower() in (".xlsx", ".csv")), None)
     if not cat:
         raise FileNotFoundError(f"{folder} has no catalogue.xlsx or catalogue.csv")
-    files = {p.name: p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_TYPES}
+    return cat, {p.name: p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_TYPES}
+
+
+def load_local(folder):
+    """A local copy of photos/ (for --photo-bank and tests)."""
+    cat, files = local_files(folder)
     return entries(rows_from_file(cat), files)
+
+
+def find_drive(drive):
+    """(catalogue file or None, {image name: Drive file id}) in Drive photos/, or (None, None) with no folder."""
+    import fetch_drive
+    folder = drive.folder(FOLDER)
+    if not folder:
+        return None, None
+    cat, files = None, {}
+    for f in fetch_drive.children(drive.svc, folder):
+        stem, ext = Path(f["name"]).stem.lower(), Path(f["name"]).suffix.lower()
+        if f["mimeType"] == SHEET and f["name"].lower() == CATALOGUE:
+            cat = f
+        elif stem == CATALOGUE and ext in (".xlsx", ".csv") and not (cat and cat["mimeType"] == SHEET):
+            cat = f
+        elif ext in IMAGE_TYPES and f["mimeType"] != fetch_drive.FOLDER:
+            files[f["name"]] = f["id"]
+    return cat, files
+
+
+def download_catalogue(drive, cat, work):
+    """The catalogue as a local .xlsx or .csv file (a Google Sheet is exported as .xlsx)."""
+    import fetch_drive
+    if cat["mimeType"] == SHEET:
+        ext, export = ".xlsx", fetch_drive.EXPORTS[SHEET][0]
+    else:
+        ext, export = Path(cat["name"]).suffix.lower(), None
+    dest = Path(work) / f"photo_catalogue{ext}"
+    fetch_drive.download(drive.svc, cat["id"], dest, export)
+    return dest
+
+
+def read_drive(drive, work):
+    """(rows, files, problems) of Drive photos/: rows as rows_from_file gives them."""
+    cat, files = find_drive(drive)
+    if files is None:
+        return [], {}, []
+    if not cat:
+        return [], files, [f"{FOLDER}/ has no catalogue (a Google Sheet called 'catalogue', or catalogue.xlsx / .csv)"]
+    return rows_from_file(download_catalogue(drive, cat, work)), files, []
 
 
 def load_drive(drive, work):
     """photos/ in Drive. Returns (usable, problems), or ([], []) when there is no photos folder yet."""
-    import fetch_drive
-    folder = drive.folder(FOLDER)
-    if not folder:
-        return [], []
-    cat, files = None, {}
-    for f in fetch_drive.children(drive.svc, folder):
-        stem, ext = Path(f["name"]).stem.lower(), Path(f["name"]).suffix.lower()
-        if f["mimeType"] == "application/vnd.google-apps.spreadsheet" and f["name"].lower() == CATALOGUE:
-            cat = (f, ".xlsx", fetch_drive.EXPORTS[f["mimeType"]][0])
-        elif stem == CATALOGUE and ext in (".xlsx", ".csv") and not cat:
-            cat = (f, ext, None)
-        elif ext in IMAGE_TYPES and f["mimeType"] != fetch_drive.FOLDER:
-            files[f["name"]] = f["id"]
-    if not cat:
-        return [], [f"{FOLDER}/ has no catalogue (a Google Sheet called 'catalogue', or catalogue.xlsx / .csv)"]
-    f, ext, export = cat
-    dest = Path(work) / f"photo_catalogue{ext}"
-    fetch_drive.download(drive.svc, f["id"], dest, export)
-    return entries(rows_from_file(dest), files)
+    rows, files, problems = read_drive(drive, work)
+    if problems:
+        return [], problems
+    return entries(rows, files)
 
 
 def want_photo(cov, cfg, kind):
@@ -207,11 +256,19 @@ def want_photo(cov, cfg, kind):
     return cov.get("bank_photo_questions", 0) < share * (eligible + 1)
 
 
+ANY = "any"     # --bank-photo any: some photo from the bank, whichever suits best
+
+
 def choose(usable, target, cov, max_per_photo, rng=None, wanted=None):
     """Best-fitting bank photo with room for another question; photos used less come first. A photo with no
-    topics suits any question; one with topics is chosen only if they share a topic with the target."""
+    topics suits any question; one with topics is chosen only if they share a topic with the target.
+    wanted: a photo id, or ANY for the best photo even if none fits that well (never None while any are approved)."""
     rng = rng or random.Random()
     used = cov.get("photo_ids") or {}
+    if wanted == ANY:
+        return choose(usable, target, cov, max_per_photo, rng) or (
+            min(usable, key=lambda e: (used.get(e["id"], 0), -len(set(target.get("topics") or []) & set(e["topics"])),
+                                       rng.random())) if usable else None)
     if wanted:
         hit = [e for e in usable if e["id"] == slug(wanted)]
         if not hit:
