@@ -3,6 +3,7 @@
 // scripts/photo_site.py and encrypted into the site like everything else.
 //  - Generate dialog: "A photo from the photo bank" shows the approved photos to pick from (or "let the generator
 //    choose"); staff.js sends the choice as bank_photo in the request.
+//  - Find more photos: in the Generate dialog and as a tab in the Photo bank dialog (the same form moves between them).
 //  - Photo bank dialog: anyone with the staff password can approve, reject or retire photos. Decisions collect
 //    here and go to review.yml (scripts/review_apply.py -> photo_review.py), which saves them in the catalogue.
 // Uses app.js globals ($, el, store, syllabus) and staff.js (Staff.dispatch, Staff.watch, Staff.status).
@@ -136,14 +137,23 @@ const Photos = (() => {
         reasonRow));
   }
 
+  // "Find more photos" is one form shared by two places: the Generate dialog (inside #collect-box) and the Photo
+  // bank's Find more photos tab (#photos-find). Moving it, rather than copying it, keeps one progress bar for a search.
+  function placeCollect(inBank) {
+    const body = $('collect-body'), home = inBank ? $('photos-find') : $('collect-box');
+    if (body.parentElement !== home) home.appendChild(body);
+  }
+
   function render() {
     for (const t of ['candidate', 'approved', 'retired']) {
       const n = list.filter(p => inTab(p, t)).length;
       $(`photo-n-${t}`).textContent = `(${n})`;
     }
-    const t = tab(), shown = list.filter(p => inTab(p, t));
+    const t = tab(), finding = t === 'find', shown = finding ? [] : list.filter(p => inTab(p, t));
+    $('photos-find').hidden = !finding;
+    if (finding) placeCollect(true);
     $('photos-grid').replaceChildren(...shown.map(card));
-    $('photos-empty').hidden = shown.length > 0;
+    $('photos-empty').hidden = finding || shown.length > 0;
     $('photos-empty').textContent = !list.length
       ? 'The photo bank is empty. Add photos and rows to the photos folder and catalogue Sheet in Drive (see the README).'
       : t === 'candidate' ? 'No photos are waiting for review.' : 'None.';
@@ -380,6 +390,7 @@ const Photos = (() => {
       $('photos-dialog').showModal();
     };
     $('photos-close').onclick = () => $('photos-dialog').close();
+    $('photos-dialog').addEventListener('close', () => placeCollect(false));   // back into the Generate dialog
     document.querySelectorAll('input[name=photo-tab]').forEach(r => r.addEventListener('change', render));
     $('photos-send').onclick = send;
   }

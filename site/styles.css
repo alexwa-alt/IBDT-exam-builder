@@ -284,8 +284,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .collect-box { border-top: 1px solid var(--line); margin-top: .5rem; padding-top: .6rem; }
 .collect-box summary { cursor: pointer; font-weight: 600; font-size: .95rem; }
 .collect-box[open] summary { margin-bottom: .4rem; }
-.collect-box .gen-row .field { flex: 1 1 12rem; }
-.collect-box .gen-progress { margin-top: .4rem; }
+.collect-body .gen-row .field { flex: 1 1 12rem; }
+.collect-body .gen-progress { margin-top: .4rem; }
+.photos-find { max-width: 40rem; }
 #collect-again { margin-top: .5rem; }
 
 /* Help popovers (help.js): a small "?" button beside a heading or field, and the box it opens */

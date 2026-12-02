@@ -315,6 +315,8 @@
           <template class="help-text">Searches Wikimedia Commons for open-licence product photos (CC0, public domain,
             CC BY or CC BY-SA only) and adds new ones to the photo bank as <b>waiting for review</b>. Approve the good
             ones under <b>Photo bank…</b> before the generator can use them. Free: it doesn't use Gemini.</template></summary>
+        <!-- collect-body moves into the Photo bank's "Find more photos" tab while that tab is showing (photos.js) -->
+        <div id="collect-body" class="collect-body">
         <label class="field">Product to search for <span class="muted">(optional)</span><button type="button"
             class="help" aria-label="About the product to search for">?</button>
           <template class="help-text">Type a product to search for just that. Leave it blank to work through the
@@ -342,6 +344,7 @@
           <button type="button" id="collect-again" hidden>Find more photos</button>
         </div>
         <p id="collect-msg" class="msg" role="status"></p>
+        </div>
       </details>
     </div>
   </form>
@@ -356,10 +359,15 @@
     <button type="button" id="photos-close" aria-label="Close">✕</button></div>
   <div class="photos-body">
     <div class="photo-tabs" role="radiogroup" aria-label="Which photos to show">
+      <label><input type="radio" name="photo-tab" value="find"> Find more photos</label>
       <label><input type="radio" name="photo-tab" value="candidate"> Waiting for review <span id="photo-n-candidate"></span></label>
       <label><input type="radio" name="photo-tab" value="approved" checked> Approved <span id="photo-n-approved"></span></label>
       <label><input type="radio" name="photo-tab" value="retired"> Retired or rejected <span id="photo-n-retired"></span></label>
     </div>
+    <section id="photos-find" class="photos-find" hidden>
+      <p class="hint">Searches Wikimedia Commons for open-licence product photos (CC0, public domain, CC BY or
+        CC BY-SA only) and adds new ones under <b>Waiting for review</b>. Free: it doesn't use Gemini.</p>
+    </section>
     <p id="photos-empty" class="empty-state" hidden></p>
     <div id="photos-grid" class="photo-grid"></div>
     <section id="photos-tray" class="review-tray" hidden>
