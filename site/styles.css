@@ -309,3 +309,5 @@ button.help[aria-expanded="true"] { background: var(--accent-soft); }
 .collect-box summary button.help { vertical-align: .05em; }
 .auto-build-summary { display: flex; align-items: center; gap: .1rem; }
 .ms-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.photo-empty { grid-column: 1 / -1; padding: 1rem; }
+.photo-empty p { margin: .35rem 0 .5rem; }

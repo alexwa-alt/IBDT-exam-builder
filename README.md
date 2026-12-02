@@ -278,7 +278,9 @@ on the website, leaves the bank out of that run.
 
 **On the website.** Staff with the password see two things (both need the website buttons, step 4 of "Setting up
 the generator"):
-- **Generate questions… → A photo from the photo bank** shows the approved photos, with a topic filter and how many
+- **Generate questions… → A photo from the photo bank** is always offered. While the bank has no approved photos it
+  says so and points to **Find more photos** and the **Photo bank…** dialog (and Generate won't start). Otherwise it
+  shows the approved photos, with a topic filter and how many
   questions each has been used for. Pick one, or **Let the generator choose** (the approved photo that best suits the
   syllabus statements, even if it has been used before).
 - **Photo bank…** (top right) lists the photos under **Waiting for review** (status `candidate`), **Approved**, and
