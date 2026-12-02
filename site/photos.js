@@ -162,11 +162,185 @@ const Photos = (() => {
     } finally { render(); }
   }
 
+  // ---------------------------------------------------------------- Find more photos (Generate dialog)
+  // Starts the Collect photos workflow (collect-photos.yml) with an encrypted request, then follows the run with a
+  // progress bar. GitHub reports the run's stage but not how far the search has got, so the searching stage is
+  // estimated from the time taken against estimateSeconds().
+  const COLLECT_KEY = 'dt-collect-run';             // the run being watched: {since, seconds, what}
+  const COLLECT_LIMIT = 70 * 60 * 1000;             // the job's own limit is 60 minutes
+  let collectCfg = { searches_per_run: 5, per_search: 3, searches: 0 };
+  let collectWatching = false;
+
+  // Wikimedia makes the job wait between requests: roughly 20 seconds per request, one search plus one per photo.
+  const estimateSeconds = (searches, per) => 60 + searches * (per + 1) * 20;
+  const minutes = s => Math.max(1, Math.round(s / 60));
+  const one = () => $('collect-search').value.trim() !== '';
+
+  function collectChoices() {
+    const searches = one() ? 1 : Number($('collect-searches').value) || 1;
+    const per = Number($('collect-per').value) || 1;
+    return { searches, per, seconds: estimateSeconds(searches, per) };
+  }
+
+  function showCollectForm() {
+    $('collect-one').hidden = !one();
+    $('collect-searches-field').hidden = one();
+    $('collect-list-hint').hidden = one();
+    const c = collectChoices();
+    $('collect-estimate').textContent = `Finds up to ${c.searches * c.per} photo${c.searches * c.per === 1 ? '' : 's'}` +
+      ` in about ${minutes(c.seconds)} minute${minutes(c.seconds) === 1 ? '' : 's'}, then the site updates (about 5 more).`;
+  }
+
+  function collectBar(value, text, kind) {
+    $('collect-submit').hidden = true;
+    $('collect-progress').hidden = false;
+    $('collect-progress').classList.toggle('none', kind === 'none');
+    $('collect-progress-hint').hidden = !!kind;
+    $('collect-again').hidden = !kind;
+    const bar = $('collect-bar');
+    bar.value = kind ? 100 : Math.max(bar.value, Math.round(value));      // never goes backwards
+    $('collect-progress-text').replaceChildren(...(Array.isArray(text) ? text : [text]));
+  }
+
+  function endCollect() {
+    collectWatching = false;
+    store.set(COLLECT_KEY, null);
+    $('collect-progress').hidden = true;
+    $('collect-progress').classList.remove('none');
+    $('collect-bar').value = 0;
+    $('collect-submit').hidden = false;
+    Staff.status('collect-msg', '');
+  }
+
+  async function startCollect() {
+    if (collectWatching) return;
+    const c = collectChoices();
+    const payload = { kind: 'collect', by: store.get(Staff.NAME_KEY) || 'staff', per_search: c.per };
+    if (one()) {
+      payload.search = $('collect-search').value.trim();
+      payload.product = $('collect-product').value.trim() || null;
+      payload.topics = $('collect-topics').value.trim() || null;
+    } else {
+      payload.searches = c.searches;
+    }
+    const what = one() ? `photos of “${payload.search}”` : `photos for ${c.searches} product${c.searches === 1 ? '' : 's'}`;
+    Staff.status('collect-msg', '');
+    $('collect-bar').value = 0;
+    collectBar(2, 'Sending the request…');
+    const since = Date.now();
+    try {
+      await Staff.dispatch('collect-photos.yml', payload);
+      collectBar(5, 'Waiting for GitHub to start the job…');
+      watchCollect({ since, seconds: c.seconds, what });
+    } catch (e) {
+      endCollect();
+      Staff.status('collect-msg', e.message, 'bad');
+    }
+  }
+
+  function watchCollect(run) {
+    if (collectWatching) return;
+    collectWatching = true;
+    store.set(COLLECT_KEY, run);
+    const tick = async () => {
+      if (!collectWatching) return;
+      try {
+        const runs = await Staff.github('actions/workflows/collect-photos.yml/runs?event=workflow_dispatch&per_page=5');
+        const r = runs && runs.workflow_runs.find(x => new Date(x.created_at).getTime() >= run.since - 60000);
+        if (r && r.status === 'completed') return finishCollect(r);
+        if (!r || r.status !== 'in_progress') {
+          collectBar(5, 'Waiting for GitHub to start the job…');
+        } else {
+          const jobs = await Staff.github(`actions/runs/${r.id}/jobs`);
+          const steps = (jobs && jobs.jobs && jobs.jobs[0] && jobs.jobs[0].steps) || [];
+          const find = steps.find(x => /^Find photos/.test(x.name));
+          const rebuild = steps.find(x => /^Rebuild the site/.test(x.name));
+          if (rebuild && rebuild.started_at && rebuild.status !== 'queued') {
+            collectBar(95, 'Starting the site update…');
+          } else if (find && find.status === 'completed') {
+            collectBar(92, 'Finishing…');
+          } else if (find && find.started_at) {
+            const took = (Date.now() - new Date(find.started_at).getTime()) / 1000;
+            const left = Math.ceil((run.seconds - took) / 60);
+            collectBar(10 + 80 * Math.min(took / run.seconds, 0.97), `Searching Wikimedia Commons for ${run.what}… ` +
+              (left > 0 ? `about ${left} minute${left === 1 ? '' : 's'} left.` : 'taking a little longer than usual ' +
+               '(Wikimedia makes it wait between requests).'));
+          } else {
+            collectBar(10, 'Setting up…');
+          }
+        }
+      } catch (e) { /* network blip: try again */ }
+      if (Date.now() < run.since + COLLECT_LIMIT) {
+        setTimeout(tick, 15000);
+      } else {
+        endCollect();
+        Staff.status('collect-msg', 'Still not finished after 70 minutes. Ask the site administrator to check the ' +
+          'Collect photos run.', 'bad');
+      }
+    };
+    setTimeout(tick, 3000);
+  }
+
+  // The last step ("Rebuild the site") only runs when at least one photo was added.
+  async function finishCollect(r) {
+    collectWatching = false;
+    store.set(COLLECT_KEY, null);
+    let rebuilt = null;
+    try {
+      const jobs = await Staff.github(`actions/runs/${r.id}/jobs`);
+      const steps = (jobs && jobs.jobs && jobs.jobs[0] && jobs.jobs[0].steps) || [];
+      const step = steps.find(x => /^Rebuild the site/.test(x.name));
+      rebuilt = step ? step.conclusion !== 'skipped' : null;
+    } catch (e) { /* can't tell */ }
+    const details = el('a', { href: r.html_url, target: '_blank', rel: 'noopener', text: 'See which photos' });
+    if (r.conclusion === 'success' && rebuilt !== false) {
+      collectBar(100, [el('b', { text: 'Finished. ' }), 'New photos appear under ', el('b', { text: 'Photo bank… → Waiting ' +
+        'for review' }), ' once the site has updated (about 5 minutes): reload the page then. ', details, '.'], 'done');
+    } else if (r.conclusion === 'success') {
+      collectBar(100, [el('b', { text: 'No new photos found. ' }), 'Every photo Wikimedia offered was already in the ' +
+        'bank, too small, or not under an allowed licence. Try other words, e.g. a more general name for the product.'], 'none');
+    } else {
+      collectBar(100, [el('b', { text: 'The job stopped with a problem. ' }), 'Try again later (Wikimedia may be busy), ' +
+        'or ask the site administrator to check the run. ', details, '.'], 'none');
+    }
+  }
+
+  function setupCollect(settings) {
+    collectCfg = Object.assign(collectCfg, (settings && settings.photo_collect) || {});
+    const pick = (id, v) => {
+      const sel = $(id), opts = [...sel.options].map(o => Number(o.value));
+      sel.value = String(opts.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)));
+    };
+    pick('collect-searches', collectCfg.searches_per_run);
+    pick('collect-per', collectCfg.per_search);
+    $('collect-box').hidden = false;
+    $('collect-search').addEventListener('input', showCollectForm);
+    // These boxes sit inside the Generate form: Enter must not start a (paid) Gemini run.
+    for (const id of ['collect-search', 'collect-product', 'collect-topics']) {
+      $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!collectWatching) startCollect(); } });
+    }
+    $('collect-searches').addEventListener('change', showCollectForm);
+    $('collect-per').addEventListener('change', showCollectForm);
+    $('collect-submit').onclick = startCollect;
+    $('collect-again').onclick = endCollect;
+    showCollectForm();
+    const run = store.get(COLLECT_KEY);          // a search still running when the page was last open
+    if (run && run.since && Date.now() - run.since < COLLECT_LIMIT) {
+      $('collect-box').open = true;
+      collectBar(5, 'Checking on your photo search…');
+      watchCollect(run);
+    }
+  }
+
   // ---------------------------------------------------------------- start
   async function afterEnter() {
-    if (typeof Staff === 'undefined' || !Staff.enabled || !Vault.has('photos.json')) return;
+    if (typeof Staff === 'undefined' || !Staff.enabled) return;
+    let settings = {};
+    try { settings = await Vault.json('settings.json'); } catch (e) { /* defaults */ }
+    maxPerPhoto = Number(settings.max_questions_per_photo) || 2;
+    setupCollect(settings);       // Find more photos works even while the photo bank is empty
+    if (!Vault.has('photos.json')) return;
     try { list = (await Vault.json('photos.json')).photos || []; } catch (e) { list = []; }
-    try { maxPerPhoto = Number((await Vault.json('settings.json')).max_questions_per_photo) || 2; } catch (e) { /* keep 2 */ }
     pending = store.get(PENDING_KEY) || {};
     sent = store.get(SENT_KEY) || {};
     for (const [id, s] of Object.entries(sent)) {          // forget decisions the catalogue now shows, or old ones

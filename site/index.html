@@ -230,6 +230,40 @@
         </div>
       </div>
       <p id="gen-msg" class="msg" role="status"></p>
+
+      <!-- Find more photos for the photo bank: starts the Collect photos workflow (photos.js) -->
+      <details id="collect-box" class="collect-box" hidden>
+        <summary>Find more photos for the photo bank</summary>
+        <p class="hint">Searches Wikimedia Commons for open-licence product photos (CC0, public domain, CC BY or
+          CC BY-SA only) and adds new ones to the photo bank as <b>waiting for review</b>. Approve the good ones under
+          <b>Photo bank…</b> before the generator can use them. Free: it doesn't use Gemini.</p>
+        <label class="field">Product to search for <span class="muted">(optional)</span>
+          <input id="collect-search" type="text" maxlength="100" placeholder="e.g. solar lantern"></label>
+        <p class="hint" id="collect-list-hint">Leave it blank to work through the department's list of products,
+          starting with those that have the fewest photos.</p>
+        <div id="collect-one" class="gen-row" hidden>
+          <label class="field">Name in the catalogue <span class="muted">(optional)</span>
+            <input id="collect-product" type="text" maxlength="80" placeholder="e.g. solar camping lantern"></label>
+          <label class="field">Topics it suits <span class="muted">(optional)</span>
+            <input id="collect-topics" type="text" maxlength="60" placeholder="e.g. A3.4, C2.1"></label>
+        </div>
+        <div class="gen-row">
+          <label class="field" id="collect-searches-field">Products from the list <select id="collect-searches">
+            <option>1</option><option>2</option><option>3</option><option>5</option><option>8</option>
+            <option>10</option></select></label>
+          <label class="field">Photos per product <select id="collect-per">
+            <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+        </div>
+        <p class="hint" id="collect-estimate"></p>
+        <button type="button" class="primary" id="collect-submit">Find photos</button>
+        <div id="collect-progress" class="gen-progress" hidden>
+          <progress id="collect-bar" max="100" value="0" aria-label="Progress of the photo search"></progress>
+          <p id="collect-progress-text" class="gen-progress-text" aria-live="polite"></p>
+          <p class="hint" id="collect-progress-hint">You can close this window or carry on using the site; the bar keeps going.</p>
+          <button type="button" id="collect-again" hidden>Find more photos</button>
+        </div>
+        <p id="collect-msg" class="msg" role="status"></p>
+      </details>
     </div>
   </form>
 </dialog>

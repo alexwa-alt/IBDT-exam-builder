@@ -305,7 +305,12 @@ all the generator and the nightly build need. For the website's **Send decisions
 If either step is missing, the Apply reviews run page says which. Anyone who can edit the Drive folder can still
 add, approve or retire photos directly in the Sheet.
 
-**Collecting photos automatically.** Actions → **Collect photos** → **Run workflow** searches Wikimedia Commons and adds
+**Collecting photos automatically.** On the website: **Generate questions…** → **Find more photos for the photo bank**
+(at the bottom). Type a product to search for, or leave it blank to work through the department's list; choose how
+many products and photos per product; press **Find photos**. A progress bar follows the job (it carries on if the
+dialog is closed or the page reloaded), and when it ends says whether photos were added, with a link to the run page
+listing them. It is free: it doesn't use Gemini. The same job can be started by hand: Actions → **Collect photos** →
+**Run workflow**. Either way it searches Wikimedia Commons and adds
 new photos to the bank as **candidates**, which then wait under **Waiting for review** in the website's Photo bank
 dialog. It keeps only JPEG photos at least 1,000 pixels wide, licensed CC0, public domain, CC BY or CC BY-SA, with no
 extra restrictions (such as a recognisable person's personality rights), that the catalogue doesn't already hold

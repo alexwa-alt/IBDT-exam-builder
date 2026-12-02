@@ -497,3 +497,34 @@ def test_generator_yaml_searches_are_well_formed():
     assert len(cfg["searches"]) >= 20
     for s in cfg["searches"]:
         assert s["search"] and s["product"] and photos.parse_topics(s["topics"])
+
+
+def test_collect_reads_a_website_request(tmp_path, monkeypatch):
+    import collect_photos
+    import request_crypto
+    import time
+    from PIL import Image
+    import io as _io
+    buf = _io.BytesIO()
+    Image.new("RGB", (2000, 1500), "blue").save(buf, "JPEG")
+    monkeypatch.setattr(collect_photos, "fetch",
+                        lambda url, **kw: _commons_reply([_page(1), _page(2)]) if "api.php" in url else buf.getvalue())
+    monkeypatch.setattr(collect_photos.time, "sleep", lambda s: None)
+    monkeypatch.setenv("SITE_PASSWORD", "pw-123456")
+    req = request_crypto.seal_request({"kind": "collect", "sent": time.time() * 1000, "search": "solar lantern",
+                                       "product": "solar camping lantern", "topics": "A3.4", "per_search": "1"},
+                                      "pw-123456", b"0123456789abcdef", 100_000)
+    monkeypatch.setattr(sys, "argv", ["collect_photos.py", "--dry-run", "--out", str(tmp_path), "--request", req])
+    assert collect_photos.main() == 0
+    rows = json.loads((tmp_path / "new_rows.json").read_text())
+    assert [r["product"] for r in rows] == ["solar camping lantern"] and rows[0]["topics"] == "A3.4"
+    bad = request_crypto.seal_request({"kind": "generate", "sent": time.time() * 1000}, "pw-123456",
+                                      b"0123456789abcdef", 100_000)
+    monkeypatch.setattr(sys, "argv", ["collect_photos.py", "--dry-run", "--out", str(tmp_path), "--request", bad])
+    assert collect_photos.main() == 1
+
+
+def test_site_settings_carry_photo_collect_defaults():
+    import encrypt_site
+    pc = encrypt_site.site_settings()["photo_collect"]
+    assert pc["searches_per_run"] >= 1 and pc["per_search"] >= 1 and pc["searches"] >= 20

@@ -672,6 +672,6 @@ const Staff = (() => {
   };
 
   // dispatch, watch and status are shared with the Photo bank dialog (photos.js).
-  return { afterEnter, cardExtras, updateViewer, dispatch, watch, status, NAME_KEY, showCost,
+  return { afterEnter, cardExtras, updateViewer, dispatch, watch, status, github, NAME_KEY, showCost,
            get enabled() { return enabled(); } };
 })();
