@@ -210,7 +210,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 }
 
 .download-row { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-.download-row + .hint { margin-top: .5rem; }
 
 /* HL support: level badges, the design-challenge badge and the SL / HL paper switch */
 .tag.hl { background: var(--warn-soft); color: var(--warn); font-weight: 700; margin-left: .25rem; }
@@ -288,3 +287,25 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .collect-box .gen-row .field { flex: 1 1 12rem; }
 .collect-box .gen-progress { margin-top: .4rem; }
 #collect-again { margin-top: .5rem; }
+
+/* Help popovers (help.js): a small "?" button beside a heading or field, and the box it opens */
+button.help {
+  display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; padding: 0; margin: 0 0 0 .3rem;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--muted);
+  font-size: .72rem; font-weight: 700; line-height: 1; vertical-align: .1em; flex: none;
+}
+button.help:hover, button.help[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+button.help[aria-expanded="true"] { background: var(--accent-soft); }
+.help-pop {
+  position: fixed; inset: auto; margin: 0; max-width: min(320px, calc(100vw - 32px)); padding: .6rem .75rem;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .16); font-size: .85rem; font-weight: 400; line-height: 1.45; text-align: left;
+}
+.help-pop p { margin: 0 0 .4rem; }
+.help-pop p:last-child, .help-pop ul:last-child { margin-bottom: 0; }
+.help-pop ul { margin: .2rem 0 .4rem; padding-left: 1.1rem; }
+.help-pop li { margin: .1rem 0; }
+.panel-head h2, .viewer-head h2, .review-tray h2 { display: flex; align-items: center; }
+.collect-box summary button.help { vertical-align: .05em; }
+.auto-build-summary { display: flex; align-items: center; gap: .1rem; }
+.ms-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }

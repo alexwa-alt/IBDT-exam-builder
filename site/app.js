@@ -22,20 +22,24 @@ const PAPERS = { 1: 'Paper 1', 2: 'Paper 2' };
 const FORMATS = {
   'SL-2': { label: 'SL Paper 2', level: 'SL', paper: 2,
             slots: [{ kind: 'short', marks: 6, count: 5 }, { kind: 'short', marks: 10, count: 2 }],
-            hint: 'Picks five 6-mark and two 10-mark questions from the filtered list (50 marks, 1 hour 30 minutes).' },
+            summary: '50 marks · 1 hour 30 minutes',
+            hint: 'Picks five 6-mark and two 10-mark questions from the filtered list.' },
   'HL-2': { label: 'HL Paper 2', level: 'HL', paper: 2, hl_min: 3,
             slots: [{ kind: 'short', marks: 6, count: 5 }, { kind: 'short', marks: 10, count: 2 },
                     { kind: 'challenge', marks: 30, count: 1 }],
+            summary: '80 marks · 2 hours 30 minutes',
             hint: 'Picks five 6-mark and two 10-mark questions (at least three with HL content) and one design ' +
-                  'challenge from the filtered list (80 marks, 2 hours 30 minutes).' },
+                  'challenge from the filtered list.' },
   // Paper 1: one-mark multiple-choice questions. Stand-alone questions first, then sets on a case study
   // (SL specimen: 5 stand-alone + sets of 5, 5, 3, 3, 9; HL: 7 stand-alone + sets of 5, 5, 5, 3, 6, 9).
   'SL-1': { label: 'SL Paper 1', level: 'SL', paper: 1, total: 30, singles_min: 5,
+            summary: '30 marks · 1 hour',
             hint: 'Picks multiple-choice questions from the filtered list: at least five stand-alone questions, ' +
-                  'then sets on a case study (30 marks, 1 hour).' },
+                  'then sets on a case study.' },
   'HL-1': { label: 'HL Paper 1', level: 'HL', paper: 1, total: 40, singles_min: 7, hl_min_marks: 8,
+            summary: '40 marks · 1 hour 30 minutes',
             hint: 'Picks multiple-choice questions from the filtered list: at least seven stand-alone questions, ' +
-                  'then sets on a case study, with at least eight questions on HL content (40 marks, 1 hour 30 minutes).' },
+                  'then sets on a case study, with at least eight questions on HL content.' },
 };
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const MARK_WORDS = { 6: 'six-mark', 10: 'ten-mark' };
@@ -471,7 +475,8 @@ function showSwitches() {
 function showFormat() {
   const f = FORMATS[formatKey()];
   $('auto-build').textContent = `Auto-build an ${f.label}`;      // "an SL", "an HL": read as letters
-  $('auto-build-hint').textContent = f.hint;
+  $('auto-build-summary').textContent = f.summary;
+  Help.set($('auto-build-help'), f.hint + ' Ticked filters still apply, so clear any you don\'t want first.');
   $('include-ms-label').lastChild.textContent = paperNo === 1 ? ' Include answer key' : ' Include markscheme';
 }
 

@@ -185,7 +185,6 @@ const Photos = (() => {
   function showCollectForm() {
     $('collect-one').hidden = !one();
     $('collect-searches-field').hidden = one();
-    $('collect-list-hint').hidden = one();
     const c = collectChoices();
     $('collect-estimate').textContent = `Finds up to ${c.searches * c.per} photo${c.searches * c.per === 1 ? '' : 's'}` +
       ` in about ${minutes(c.seconds)} minute${minutes(c.seconds) === 1 ? '' : 's'}, then the site updates (about 5 more).`;

@@ -455,8 +455,7 @@ const Staff = (() => {
     $('gen-marks-field').hidden = kind === 'challenge' || p1;
     $('gen-terms-field').hidden = kind === 'challenge' || p1;      // multiple-choice items have no command terms
     $('gen-set-field').hidden = kind !== 'mcq-set';
-    $('gen-type-hint').hidden = !TYPE_HINTS[t];
-    $('gen-type-hint').textContent = TYPE_HINTS[t] || '';
+    Help.set($('gen-type-help'), TYPE_HINTS[t] || 'Choose the paper, the level and the type of question to write.');
     for (const d of $('gen-statements').querySelectorAll('details[data-hl]')) {
       const slOnly = (TYPES[t] || {}).level === 'SL';
       d.classList.toggle('off', slOnly);

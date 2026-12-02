@@ -40,29 +40,80 @@
     <!-- Filters -->
     <aside class="panel filters" aria-label="Filters">
       <div class="panel-head">
-        <h2>Filters</h2>
+        <h2>Filters<button type="button" class="help" aria-label="About the filters">?</button>
+          <template class="help-text"><p>Tick options to narrow the list of questions.</p>
+            <p>Within a group, a question shows if it matches <b>any</b> ticked option. Across groups, it must match
+            <b>every</b> group with something ticked.</p>
+            <p>The number after each option is how many questions you would see if you ticked it.</p></template></h2>
         <button type="button" class="link" id="clear-filters">Clear all</button>
       </div>
-      <label class="field">Search
+      <label class="field">Search<button type="button" class="help" aria-label="About Search">?</button>
+        <template class="help-text">Shows questions that contain <b>all</b> the words you type, anywhere in the title,
+          case study or question parts.</template>
         <input id="f-text" type="search" placeholder="Words in the question">
       </label>
-      <label class="field">Taught so far
+      <label class="field">Taught so far<button type="button" class="help" aria-label="About Taught so far">?</button>
+        <template class="help-text">Shows only questions whose syllabus content is <b>all</b> taught by the end of
+          that term, so a class can attempt every part.</template>
         <select id="f-taught"></select>
       </label>
-      <p class="hint">Shows questions whose syllabus content is all taught by the end of that term.</p>
-      <fieldset><legend>Paper</legend><div id="f-paper" class="checks"></div></fieldset>
-      <fieldset><legend>Level</legend><div id="f-level" class="checks"></div></fieldset>
-      <fieldset><legend>Type</legend><div id="f-kind" class="checks"></div></fieldset>
-      <fieldset><legend>Row</legend><div id="f-rows" class="checks"></div></fieldset>
+      <fieldset><legend>Paper<button type="button" class="help" aria-label="About Paper">?</button>
+        <template class="help-text"><p><b>Paper 1:</b> one-mark multiple-choice questions.<br>
+          <b>Paper 2:</b> written-answer questions.</p>
+          <p>This follows the Paper 1 / Paper 2 switch under <b>Your paper</b>. Untick it to see every question.</p></template>
+        </legend><div id="f-paper" class="checks"></div></fieldset>
+      <fieldset><legend>Level<button type="button" class="help" aria-label="About Level">?</button>
+        <template class="help-text"><p><b>SL</b> questions use SL content only. <b>HL</b> questions assess at least one
+          HL-only syllabus statement.</p>
+          <p>An SL paper takes SL questions only; an HL paper takes both.</p></template>
+        </legend><div id="f-level" class="checks"></div></fieldset>
+      <fieldset><legend>Type<button type="button" class="help" aria-label="About Type">?</button>
+        <template class="help-text"><ul>
+          <li><b>Short question:</b> a 6- or 10-mark Paper 2 question.</li>
+          <li><b>Design challenge:</b> the 30-mark question at the end of HL Paper 2.</li>
+          <li><b>Multiple choice:</b> a stand-alone Paper 1 question.</li>
+          <li><b>Multiple-choice set:</b> several Paper 1 questions on one case study.</li></ul></template>
+        </legend><div id="f-kind" class="checks"></div></fieldset>
+      <fieldset><legend>Row<button type="button" class="help" aria-label="About Row">?</button>
+        <template class="help-text">The syllabus rows (People, Process, Product, Production) that the question's
+          syllabus statements belong to. A question can be in more than one.</template>
+        </legend><div id="f-rows" class="checks"></div></fieldset>
       <fieldset><legend>Marks</legend><div id="f-marks" class="checks"></div></fieldset>
-      <fieldset><legend>Difficulty</legend><div id="f-difficulty" class="checks"></div></fieldset>
-      <fieldset><legend>Command term</legend><div id="f-terms" class="checks"></div></fieldset>
-      <fieldset><legend>Unit</legend><div id="f-units" class="checks"></div></fieldset>
-      <fieldset><legend>Source</legend><div id="f-source" class="checks"></div></fieldset>
-      <fieldset><legend>Image source</legend><div id="f-images" class="checks"></div></fieldset>
-      <fieldset><legend>Status</legend><div id="f-status" class="checks"></div></fieldset>
-      <fieldset><legend>Written by</legend><div id="f-origin" class="checks"></div></fieldset>
-      <fieldset><legend>Topic and syllabus statement</legend><div id="f-topics" class="tree"></div></fieldset>
+      <fieldset><legend>Difficulty<button type="button" class="help" aria-label="About Difficulty">?</button>
+        <template class="help-text">Set when the question is written: <b>1 Foundation</b>, <b>2 Standard</b> or
+          <b>3 Challenging</b>.</template>
+        </legend><div id="f-difficulty" class="checks"></div></fieldset>
+      <fieldset><legend>Command term<button type="button" class="help" aria-label="About Command term">?</button>
+        <template class="help-text">The IB command terms (Describe, Explain, Evaluate…) that start the question's
+          parts. Hover over a term to see its assessment objective.</template>
+        </legend><div id="f-terms" class="checks"></div></fieldset>
+      <fieldset><legend>Unit<button type="button" class="help" aria-label="About Unit">?</button>
+        <template class="help-text">The teaching units that cover the question's syllabus statements.</template>
+        </legend><div id="f-units" class="checks"></div></fieldset>
+      <fieldset><legend>Source<button type="button" class="help" aria-label="About Source">?</button>
+        <template class="help-text"><b>Original:</b> the case study was written for this bank.<br>
+          <b>Past-paper case study:</b> the question is built on the case study of an IB past-paper question.</template>
+        </legend><div id="f-source" class="checks"></div></fieldset>
+      <fieldset><legend>Image source<button type="button" class="help" aria-label="About Image source">?</button>
+        <template class="help-text">Where the question's figures come from: an IB past paper, an open-licence photo
+          from Wikimedia Commons, a photo a teacher uploaded, or somewhere else. A question with several figures can
+          have several sources.</template>
+        </legend><div id="f-images" class="checks"></div></fieldset>
+      <fieldset><legend>Status<button type="button" class="help" aria-label="About Status">?</button>
+        <template class="help-text"><ul>
+          <li><b>Draft:</b> not yet checked by a teacher.</li>
+          <li><b>Reviewed:</b> approved by a teacher.</li>
+          <li><b>Published:</b> signed off as finished.</li>
+          <li><b>Rejected:</b> hidden from the list unless you tick it here.</li></ul></template>
+        </legend><div id="f-status" class="checks"></div></fieldset>
+      <fieldset><legend>Written by<button type="button" class="help" aria-label="About Written by">?</button>
+        <template class="help-text">Whether a teacher wrote the question, or an AI (Gemini or Claude) wrote it with the
+          question generator. AI-written questions start as drafts for review.</template>
+        </legend><div id="f-origin" class="checks"></div></fieldset>
+      <fieldset><legend>Topic and syllabus statement<button type="button" class="help" aria-label="About Topic and syllabus statement">?</button>
+        <template class="help-text">Tick a topic to choose all its statements, or open it to choose single
+          statements. Greyed-out statements have no questions yet.</template>
+        </legend><div id="f-topics" class="tree"></div></fieldset>
     </aside>
 
     <!-- Question cards -->
@@ -77,16 +128,22 @@
     <aside class="panel paper" aria-label="Your paper">
       <!-- Review decisions waiting to be sent (staff.js) -->
       <section id="review-tray" class="review-tray" hidden>
-        <h2>Reviews to send <span id="review-count"></span></h2>
+        <h2>Reviews to send&nbsp;<span id="review-count"></span><button type="button" class="help" aria-label="About sending reviews">?</button>
+          <template class="help-text">Your Approve, Publish and Reject decisions wait here until you press
+            <b>Send reviews</b>, which saves them to the question bank. The site updates about 5 minutes later.</template></h2>
         <ul id="review-list" class="paper-list"></ul>
         <label class="field">Your name
           <input id="reviewer-name" type="text" autocomplete="name" maxlength="60">
         </label>
         <button type="button" class="primary wide" id="send-reviews">Send reviews</button>
-        <p class="hint">Saves your decisions to the question bank. The site updates about 5 minutes later.</p>
         <p id="review-msg" class="msg" role="status"></p>
       </section>
-      <div class="panel-head"><h2>Your paper</h2><button type="button" class="link" id="clear-paper">Clear</button></div>
+      <div class="panel-head"><h2>Your paper<button type="button" class="help" aria-label="About Your paper">?</button>
+        <template class="help-text"><p>Add questions with the buttons on the question cards, or press
+          <b>Auto-build</b>. Use the arrows to reorder them.</p>
+          <p>Choose <b>SL</b> or <b>HL</b> and <b>Paper 1</b> or <b>Paper 2</b> first: an SL paper takes SL questions
+          only, and the question list follows the paper you choose.</p>
+          <p>Your paper is remembered in this browser until you clear it.</p></template></h2><button type="button" class="link" id="clear-paper">Clear</button></div>
       <div class="switch-row">
         <div class="level-switch" role="radiogroup" aria-label="Paper level">
           <label><input type="radio" name="paper-level" value="SL" checked> SL</label>
@@ -98,17 +155,24 @@
         </div>
       </div>
       <button type="button" class="primary wide" id="auto-build">Auto-build a paper</button>
-      <p class="hint" id="auto-build-hint">Picks five 6-mark and two 10-mark questions from the filtered list (50 marks).</p>
+      <p class="hint auto-build-summary"><span id="auto-build-summary">50 marks · 1 hour 30 minutes</span><button
+        type="button" class="help" id="auto-build-help" aria-label="About Auto-build"
+        data-help="Picks five 6-mark and two 10-mark questions from the filtered list.">?</button></p>
       <p id="paper-msg" class="msg" role="status"></p>
       <ol id="paper-list" class="paper-list"></ol>
       <p id="paper-total" class="total"></p>
-      <label class="check" id="include-ms-label"><input id="include-ms" type="checkbox" checked> Include markscheme</label>
+      <div class="ms-row">
+        <label class="check" id="include-ms-label"><input id="include-ms" type="checkbox" checked> Include markscheme</label>
+        <button type="button" class="help" aria-label="About the downloads">?</button>
+        <template class="help-text"><p><b>PDF:</b> ready to print, with the markscheme (or, for Paper 1, the answer
+          key) at the end if ticked.</p>
+          <p><b>Word:</b> each question is a picture of the page. You can add your own text or reorder pages, but not
+          change the question wording. Upload it to Google Drive to open it in Google Docs.</p></template>
+      </div>
       <div class="download-row">
         <button type="button" class="primary" id="download" disabled>Download PDF</button>
         <button type="button" class="primary" id="download-word" disabled>Download Word</button>
       </div>
-      <p class="hint">The Word file holds each question as a picture of the page: you can add your own text or
-        reorder pages, but not change the question wording. Upload it to Google Drive to open it in Google Docs.</p>
       <p id="pdf-msg" class="msg" role="status"></p>
     </aside>
   </main>
@@ -125,7 +189,9 @@
     </div>
     <div id="viewer-review" class="viewer-review" hidden></div>
     <div id="reject-row" class="reject-row" hidden>
-      <label class="field">Why reject it? (helps Gemini write better questions)
+      <label class="field">Why reject it?<button type="button" class="help" aria-label="About the reason">?</button>
+        <template class="help-text">Saved with the question. The question generator reads these reasons, so a clear one
+          helps Gemini write better questions.</template>
         <input id="reject-reason" type="text" maxlength="500">
       </label>
       <button type="button" class="danger" id="reject-confirm">Reject</button>
@@ -137,12 +203,13 @@
 <!-- Generate questions with Gemini (staff.js) -->
 <dialog id="gen-dialog">
   <form id="gen-form" class="gen-form">
-    <div class="viewer-head"><h2>Generate questions with Gemini</h2>
+    <div class="viewer-head"><h2>Generate questions with Gemini<button type="button" class="help" aria-label="About the question generator">?</button>
+      <template class="help-text">Gemini writes new Paper 1 (multiple-choice) or Paper 2 questions. They are checked
+        automatically and added to the bank as <b>drafts</b>, marked AI-written, for a teacher to review.</template></h2>
       <button type="button" id="gen-close" aria-label="Close">✕</button></div>
     <div class="gen-body">
-      <p class="hint">Gemini writes new Paper 1 (multiple-choice) or Paper 2 questions. They are checked automatically
-        and added as <b>drafts</b>, marked AI-written, for review.</p>
-      <fieldset class="gen-what"><legend>What to write</legend>
+      <fieldset class="gen-what"><legend>What to write<button type="button" class="help" id="gen-type-help"
+          aria-label="About the question type you chose">?</button></legend>
         <div class="gen-choice" role="radiogroup" aria-label="Paper">
           <label><input type="radio" name="gen-paper" value="1"> Paper 1<span class="muted"> multiple choice</span></label>
           <label><input type="radio" name="gen-paper" value="2" checked> Paper 2<span class="muted"> written answers</span></label>
@@ -161,9 +228,14 @@
           <label id="gen-challenge-option"><input type="radio" name="gen-p2kind" value="challenge"> A design challenge<span class="muted"> HL only, 30 marks</span></label>
         </div>
         <input type="hidden" name="gen-type" id="gen-type" value="SL">
-        <p class="hint" id="gen-type-hint" hidden></p>
       </fieldset>
-      <fieldset class="gen-mode"><legend>Base the questions on</legend>
+      <fieldset class="gen-mode"><legend>Base the questions on<button type="button" class="help" aria-label="About what to base the questions on">?</button>
+        <template class="help-text"><ul>
+          <li><b>A past-paper case study:</b> Gemini writes new questions on the case study of an IB past-paper
+            question, with its figures.</li>
+          <li><b>A photo from the photo bank:</b> Gemini writes a case study around an approved open-licence photo.</li>
+          <li><b>A product photo:</b> upload your own photo and Gemini writes a case study around it.</li></ul></template>
+        </legend>
         <div class="checks">
           <label class="check"><input type="radio" name="gen-mode" value="case" checked> A past-paper case study</label>
           <label class="check" id="gen-mode-bank" hidden><input type="radio" name="gen-mode" value="bank"> A photo from the photo bank</label>
@@ -171,10 +243,11 @@
         </div>
       </fieldset>
       <div id="gen-photo-box" class="gen-photo" hidden>
-        <label class="field">Photo of the product
+        <label class="field">Photo of the product<button type="button" class="help" aria-label="About the product photo">?</button>
+          <template class="help-text">Gemini writes the case study around this product, and the photo is printed in
+            the question as Figure 1. It is shrunk (to about 1,000 pixels across at most) and encrypted before it
+            leaves this page.</template>
           <input type="file" id="gen-photo" accept="image/jpeg,image/png,image/webp,image/heic,image/*"></label>
-        <p class="hint">Gemini writes the case study around this product, and the photo is printed in the question
-          as Figure 1. It is shrunk (to about 1,000 pixels across at most) and encrypted before it leaves this page.</p>
         <div id="gen-preview" class="gen-preview" hidden>
           <img id="gen-preview-img" alt="The photo that will be sent">
           <p id="gen-photo-info" class="hint"></p>
@@ -186,17 +259,23 @@
           <input name="gen-credit" type="text" maxlength="120" placeholder="e.g. Photo: A. Teacher"></label>
       </div>
       <div id="gen-bank-box" class="gen-photo" hidden>
-        <p class="hint">Gemini writes the case study around the chosen product, and the photo is printed in the
-          question as Figure 1 with its credit. Choose one, or let the generator pick the photo that best suits the
-          syllabus statements.</p>
-        <label class="field">Show photos for <select id="gen-bank-topic"><option value="">Any topic</option></select></label>
+        <label class="field">Show photos for<button type="button" class="help" aria-label="About choosing a photo">?</button>
+          <template class="help-text">Gemini writes the case study around the chosen product, and the photo is printed
+            in the question as Figure 1 with its credit. Choose one, or choose <b>Any</b> to let the generator pick the
+            photo that best suits the syllabus statements.</template> <select id="gen-bank-topic"><option value="">Any topic</option></select></label>
         <div id="gen-bank-grid" class="photo-grid pick" role="radiogroup" aria-label="Photo from the photo bank"></div>
       </div>
       <label class="field" id="gen-case-field">Past-paper case study <span class="muted">(optional)</span>
+        <button type="button" class="help" aria-label="About the past-paper case study">?</button>
+        <template class="help-text">The reference of the past-paper question whose case study to use. Leave it blank
+          to let the generator choose one.</template>
         <input name="gen-case" type="text" placeholder="e.g. 26M.2.SL.TZ1.6"></label>
 
-      <fieldset><legend>Options</legend>
-        <p class="hint">All optional. Anything left blank is chosen to fill the bank's biggest gaps.</p>
+      <fieldset><legend>Options<button type="button" class="help" aria-label="About the options">?</button>
+        <template class="help-text"><p>All optional. Anything left blank is chosen to fill the bank's biggest
+          gaps.</p>
+          <p>The number after each command term or syllabus statement is how many questions in the bank already use
+          it.</p></template></legend>
         <div class="gen-row">
           <label class="field"><span id="gen-count-label">How many</span> <select name="gen-count"><option>1</option><option>2</option>
             <option>3</option><option>4</option><option>5</option></select></label>
@@ -215,7 +294,6 @@
           <input type="search" id="gen-statement-search" placeholder="Search, e.g. A2.1 or ergonomics"
             aria-label="Search the syllabus statements">
           <div class="gen-statements" id="gen-statements"></div></div>
-        <p class="hint">The number after each term or statement is how many questions in the bank already use it.</p>
       </fieldset>
       <label class="field">Your name <input name="gen-name" id="gen-name" type="text" maxlength="60"></label>
       <div id="gen-cost" class="gen-cost" aria-live="polite"></div>
@@ -233,14 +311,15 @@
 
       <!-- Find more photos for the photo bank: starts the Collect photos workflow (photos.js) -->
       <details id="collect-box" class="collect-box" hidden>
-        <summary>Find more photos for the photo bank</summary>
-        <p class="hint">Searches Wikimedia Commons for open-licence product photos (CC0, public domain, CC BY or
-          CC BY-SA only) and adds new ones to the photo bank as <b>waiting for review</b>. Approve the good ones under
-          <b>Photo bank…</b> before the generator can use them. Free: it doesn't use Gemini.</p>
-        <label class="field">Product to search for <span class="muted">(optional)</span>
+        <summary>Find more photos for the photo bank<button type="button" class="help" aria-label="About finding photos">?</button>
+          <template class="help-text">Searches Wikimedia Commons for open-licence product photos (CC0, public domain,
+            CC BY or CC BY-SA only) and adds new ones to the photo bank as <b>waiting for review</b>. Approve the good
+            ones under <b>Photo bank…</b> before the generator can use them. Free: it doesn't use Gemini.</template></summary>
+        <label class="field">Product to search for <span class="muted">(optional)</span><button type="button"
+            class="help" aria-label="About the product to search for">?</button>
+          <template class="help-text">Type a product to search for just that. Leave it blank to work through the
+            department's list of products, starting with those that have the fewest photos.</template>
           <input id="collect-search" type="text" maxlength="100" placeholder="e.g. solar lantern"></label>
-        <p class="hint" id="collect-list-hint">Leave it blank to work through the department's list of products,
-          starting with those that have the fewest photos.</p>
         <div id="collect-one" class="gen-row" hidden>
           <label class="field">Name in the catalogue <span class="muted">(optional)</span>
             <input id="collect-product" type="text" maxlength="80" placeholder="e.g. solar camping lantern"></label>
@@ -270,12 +349,12 @@
 
 <!-- The photo bank: approve, reject and retire photos (photos.js) -->
 <dialog id="photos-dialog">
-  <div class="viewer-head"><h2>Photo bank</h2>
+  <div class="viewer-head"><h2>Photo bank<button type="button" class="help" aria-label="About the photo bank">?</button>
+    <template class="help-text">Open-licence product photos the question generator can base questions on. Only
+      <b>approved</b> photos are used. Your decisions are saved in the photos catalogue in Drive when you press
+      <b>Send decisions</b>; the site updates about 5 minutes later.</template></h2>
     <button type="button" id="photos-close" aria-label="Close">✕</button></div>
   <div class="photos-body">
-    <p class="hint">Open-licence product photos the question generator can base questions on. Only
-      <b>approved</b> photos are used. Decisions are saved in the photos catalogue in Drive when you press
-      <b>Send decisions</b>; the site updates about 5 minutes later.</p>
     <div class="photo-tabs" role="radiogroup" aria-label="Which photos to show">
       <label><input type="radio" name="photo-tab" value="candidate"> Waiting for review <span id="photo-n-candidate"></span></label>
       <label><input type="radio" name="photo-tab" value="approved" checked> Approved <span id="photo-n-approved"></span></label>
@@ -294,6 +373,7 @@
 </dialog>
 
 <script src="vendor/jspdf.umd.min.js"></script>
+<script src="help.js"></script>
 <script src="vault.js"></script>
 <script src="paper.js"></script>
 <script src="word.js"></script>
