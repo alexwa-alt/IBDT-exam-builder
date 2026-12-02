@@ -41,6 +41,7 @@ import random
 import sys
 import tempfile
 import traceback
+from collections import Counter
 from pathlib import Path
 from string import Template
 
@@ -55,6 +56,7 @@ import copy  # noqa: E402
 
 import convert  # noqa: E402
 import costs  # noqa: E402
+import capacity  # noqa: E402
 import coverage  # noqa: E402
 import extra_checks  # noqa: E402
 import notes  # noqa: E402
@@ -868,6 +870,10 @@ def main():
                     help="write one question of every type at both levels (SL and HL short, HL design challenge, SL "
                          "and HL stand-alone MCQs, SL and HL MCQ sets), to compare them; ignores --count, --level, "
                          "--kind and --marks")
+    ap.add_argument("--top-up", type=float, metavar="PAPERS",
+                    help="write whatever the bank needs to hold this many more full papers' worth of every paper "
+                         "(e.g. 0.25), counted as in the question catalogue's Coverage sheet (capacity.py); "
+                         "ignores --count, --level, --kind and --marks")
     ap.add_argument("--specimen-as-text", action="store_true",
                     help="with --engine claude: send the specimen pages as plain text instead of a PDF (far fewer "
                          "tokens, but no diagrams); the default when generator.yaml has specimen_as_text: true")
@@ -923,6 +929,26 @@ def main():
         drive.download_bank(source)
     syl, cts = load_syllabus(source)
     bank = coverage.load_bank(source)
+    if args.top_up:
+        if mix:
+            say("::error::Choose either the test mix or a top-up, not both.")
+            return 1
+        held = capacity.counts(bank, syl)
+        now = capacity.capacity(held)
+        goal = now + args.top_up
+        limit = int(cfg.get("top_up_max_questions") or 20)   # a top-up may write more than max_per_run
+        mix = capacity.plan(held, goal, int(cfg.get("mcq_batch") or 1), limit)
+        listing = ", ".join(f"{n} x {what}" for what, n in Counter(capacity.describe(m) for m in mix).items())
+        say(f"Top-up: the bank holds {now:g} papers' worth of every paper; aiming at {goal:g}: {listing or 'nothing'}")
+        top_up_note = (f"Top-up: the bank holds **{now:g}** full papers' worth of every paper; this run aims at "
+                f"**{goal:g}** by writing {len(mix)} question(s): {listing or 'none needed'}.\n")
+        if len(mix) >= limit and capacity.plan(held, goal, int(cfg.get("mcq_batch") or 1), limit + 1)[limit:]:
+            top_up_note += (f"\nMore than {limit} questions are needed (top_up_max_questions in generator.yaml): "
+                            "run the top-up again afterwards to finish.\n")
+        if not mix:
+            summary(top_up_note)
+            return 0
+        count = len(mix)
 
     if args.catalogue:
         catalogue = json.loads(Path(args.catalogue).read_text(encoding="utf-8"))
@@ -971,7 +997,7 @@ def main():
                      fallbacks=ccfg.get("fallbacks", "default"), revision_effort=ccfg.get("revision_effort"),
                      cache_ttl=ccfg.get("cache_ttl", "5m"))
         # Every question in the run is the same type (and so the same specimen and schema): cache from the start.
-        gem.cache_from_first_use = count > 1 and bool(args.level and args.kind) and not args.test_mix
+        gem.cache_from_first_use = count > 1 and bool(args.level and args.kind) and not mix
         prices = [ccfg.get("price_per_million")]
     else:
         gem = Gemini(cfg["model"], cfg["temperature"], cfg["max_output_tokens"],
@@ -1055,6 +1081,8 @@ def main():
            "specimen_as_text": bool(as_text), "questions": []}
     say(f"Bank: {coverage.summary(coverage.coverage(bank, syl))}")
     summary("## Question generator" + (" (Claude)" if args.engine == "claude" else "") + "\n")
+    if args.top_up:
+        summary(top_up_note)
     added, stopped = [], False
     for n in range(count):
         cov = coverage.coverage(bank, syl)
@@ -1068,7 +1096,8 @@ def main():
             summary(f"- Stopped: the daily limit of {cfg['max_per_day']} questions from scheduled runs was reached.")
             break
         try:
-            target = coverage.choose_target(cov, syl, cfg, rng, args.marks, args.difficulty, args.statements,
+            marks = mix[n][2] if mix and len(mix[n]) > 2 else args.marks
+            target = coverage.choose_target(cov, syl, cfg, rng, marks, args.difficulty, args.statements,
                                             args.command_terms, terms_ok, level=mix[n][0] if mix else args.level,
                                             kind=mix[n][1] if mix else args.kind)
             entry, per_photo = None, int(cfg.get("max_questions_per_photo") or 2)

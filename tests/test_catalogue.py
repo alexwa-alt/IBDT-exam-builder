@@ -64,3 +64,50 @@ def test_coverage_values(bank, tmp_path):
     got = {(r[0], r[1]): r[3:6] for r in ws.iter_rows(min_row=7, max_row=17, values_only=True)}
     assert got[("SL Paper 1", "MCQ items in sets")] == (38, 5, 33)        # the fixture set has 5 items
     assert got[("HL Paper 2", "Design challenges (30 marks)")] == (2, 1, 1)
+
+
+# ---------------------------------------------------------------- capacity.py (the top-up run)
+sys.path.insert(0, str(ROOT / "scripts" / "generator"))
+import capacity  # noqa: E402
+
+
+def fake_bank(**n):
+    """sl_single=20 → 20 SL stand-alone MCQs, sl_set=(5, 5) → two SL sets of 5, sl6=3 → three SL 6-mark ..."""
+    bank = []
+    for lv in ("sl", "hl"):
+        st = ["A3.2.1"] if lv == "hl" else ["A1.1.1"]
+        level = lv.upper()
+        bank += [{"level": level, "type": "multiple-choice", "items": [{"syllabus": st}]}] * n.get(f"{lv}_single", 0)
+        bank += [{"level": level, "type": "multiple-choice", "items": [{"syllabus": st}] * k}
+                 for k in n.get(f"{lv}_set", ())]
+        for marks in (6, 10):
+            bank += [{"level": level, "marks": marks, "parts": [{"syllabus": st}]}] * n.get(f"{lv}{marks}", 0)
+    bank += [{"level": "HL", "type": "design-challenge", "marks": 30,
+              "questions": [{"parts": [{"syllabus": ["B2.1.1"]}]}]}] * n.get("challenges", 0)
+    return bank
+
+
+SYL = {"A1.1.1": {"level": "SL"}, "B2.1.1": {"level": "SL"}, "A3.2.1": {"level": "HL"}}
+
+
+def test_capacity_and_top_up_plan():
+    c = capacity.counts(fake_bank(sl_single=5, sl_set=(5,) * 5, sl6=5, sl10=2, hl_single=7, hl_set=(5,) * 7,
+                                  hl6=5, hl10=2, challenges=1), SYL)
+    assert capacity.capacity(c) == 1.0
+    plan = capacity.plan(c, 1.25)
+    after = dict(c)
+    for level, kind, marks in plan:
+        capacity._add(after, level, kind, marks, 5)
+    assert not capacity.gaps(after, 1.25)
+    assert capacity.capacity(after) >= 1.25
+    assert len(plan) < 15
+
+
+def test_rejected_questions_do_not_count():
+    bank = fake_bank(sl6=5) + [{"level": "SL", "marks": 6, "status": "rejected", "parts": []}]
+    assert capacity.counts(bank, SYL)["sl6"] == 5
+
+
+def test_plan_is_empty_when_nothing_is_needed():
+    c = capacity.counts(fake_bank(sl_single=5), SYL)
+    assert capacity.plan(c, 0) == []

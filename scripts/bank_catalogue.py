@@ -24,6 +24,7 @@ from openpyxl.utils import get_column_letter
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "generator"))
+from capacity import REQUIREMENTS  # noqa: E402
 from coverage import HL_ONLY_TOPICS  # noqa: E402
 
 FILE_NAME = "DT_question_catalogue.xlsx"
@@ -227,6 +228,7 @@ def coverage_sheet(ws):
                 have = have.replace("{" + col + ":" + k + "}", f"{col}{rr}")
         ws.cell(row=r, column=1, value=paper)
         ws.cell(row=r, column=2, value=what)
+        assert per == REQUIREMENTS[key][2], key        # the top-up run (capacity.py) counts the same way
         ws.cell(row=r, column=3, value=per)
         ws.cell(row=r, column=4, value=f"=ROUNDUP(C{r}*$C$3,0)")
         ws.cell(row=r, column=5, value="=" + have)
