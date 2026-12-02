@@ -74,6 +74,8 @@ mcq_min_set_items: 3
 # Case studies: how many questions may share one past-paper case study. The catalogue holds a limited number
 # of case studies, so a second question is allowed on each (with different statements and a new angle).
 max_questions_per_case_study: 2
+# The photo bank (Drive photos/, see scripts/generator/photos.py): how many questions may share one photo.
+max_questions_per_photo: 2
 
 # Mix the generator aims for across the whole bank (it writes whatever is furthest below target).
 target_share:
@@ -84,6 +86,9 @@ target_share:
   marks: {6: 0.6, 10: 0.4}            # short questions, at each level: papers have 5 x 6-mark + 2 x 10-mark
   difficulty: {1: 0.2, 2: 0.45, 3: 0.35}
   early_year_12: 0.3                  # share of SL questions using only "Yr 12 1.1" statements
+  # Share of questions (other than stand-alone multiple-choice ones) written on a photo from the photo bank instead
+  # of a past-paper case study. 0 = use the bank only when the case studies run out (or a photo is asked for).
+  bank_photo: 0.3
 
 # Reference files in Drive (read by the robot account at run time; never copied into this repository).
 drive:

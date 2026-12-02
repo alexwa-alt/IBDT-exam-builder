@@ -32,7 +32,7 @@ on:
         description: 'Syllabus statements, e.g. A2.1.3,C1.2.1 (blank = choose from the gaps)'
         required: false
       case_study:
-        description: 'Past-paper reference, e.g. 26M.2.SL.TZ1.6 (blank = choose automatically)'
+        description: 'Past-paper reference, e.g. 26M.2.SL.TZ1.6, or photo:<id> for a photo-bank photo, e.g. photo:steel-kettle (blank = choose automatically)'
         required: false
       command_terms:
         description: 'Command terms, each used in at least one part, e.g. Explain,Evaluate (blank = Claude chooses)'

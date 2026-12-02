@@ -59,7 +59,7 @@ def coverage(bank, syl):
     """syl: {id: statement} from syllabus.json."""
     live = [q for q in bank if q.get("status") != "rejected"]
     cov = {"total": len(live), "marks": Counter(), "difficulty": Counter(), "topics": Counter(),
-           "statements": Counter(), "terms": Counter(), "photos": Counter(), "early": 0, "refs": Counter(), "ids": {q["id"] for q in bank},
+           "statements": Counter(), "terms": Counter(), "photos": Counter(), "photo_ids": Counter(), "bank_photo_questions": 0, "early": 0, "refs": Counter(), "ids": {q["id"] for q in bank},
            "today": 0, "feedback": [], "levels": Counter(), "kinds": Counter(), "hl_marks": Counter(),
            "hl_short": 0, "paper_marks": Counter(), "kind_marks": Counter()}
     today = datetime.date.today().isoformat()
@@ -89,6 +89,9 @@ def coverage(bank, syl):
         cov["terms"].update(p.get("command_term") for p in parts_of(q) if p.get("command_term"))
         if src.get("photo"):
             cov["photos"][src["photo"]] += 1
+        if src.get("photo_id"):          # written on a photo from the photo bank (photos.py)
+            cov["photo_ids"][src["photo_id"]] += 1
+            cov["bank_photo_questions"] += 1
         cov["topics"].update({s.rsplit(".", 1)[0] for s in sts})
         if sts and all(syl.get(s, {}).get("term_index") == 0 for s in sts):
             cov["early"] += 1
