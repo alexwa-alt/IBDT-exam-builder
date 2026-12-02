@@ -7,6 +7,10 @@ catalogue doesn't already hold. Each one is shrunk to 1600 pixels, uploaded to D
 catalogue with status "candidate", its author, licence, source page and the search's product name and topics.
 Staff then approve or reject them in the website's Photo bank dialog.
 
+Photos whose title, description, author or categories contain one of photo_collect.blocked_words are skipped, as
+are other copies (e.g. "(cropped)") of photos already held. Descriptions that are only licence wording are left
+out of the product note. Changing a search's words in generator.yaml starts it again from the top.
+
 A run takes the searches with the fewest photos in the catalogue so far (column found_by, or the photo's id for rows
 added by hand), so repeated runs spread across products. Each search remembers how far through Wikimedia's results
 it has got (generation-log/photo_collect_state.json in Drive), so the next run carries on from there instead of
@@ -91,8 +95,35 @@ def text(v):
     return " ".join(re.sub(r"<[^>]+>", " ", html.unescape(str(v or ""))).split())
 
 
-def acceptable(p, known, min_width):
-    """The photo's details if it may be used (allowed licence, JPEG, wide enough, no extra restrictions, not held)."""
+def title_key(title):
+    """A photo's title reduced so copies of one photo match: 'File:Mouse_(123)_(cropped).jpg' -> 'mouse (123)'."""
+    t = urllib.parse.unquote(str(title or "")).rsplit("/", 1)[-1]
+    t = re.sub(r"^(File|Image):", "", t, flags=re.I)
+    t = re.sub(r"\.(jpe?g|png|tiff?|webp)$", "", t, flags=re.I).replace("_", " ")
+    t = re.sub(r"\s*\((cropped|crop|edited|retouched)[^)]*\)", "", t, flags=re.I)
+    return " ".join(t.lower().split())
+
+
+def blocked_pattern(words):
+    """A regular expression matching any of the blocked words or phrases as whole words, or None."""
+    words = [w.strip() for w in words or [] if str(w).strip()]
+    return re.compile(r"\b(" + "|".join(re.escape(w) for w in words) + r")\b", re.I) if words else None
+
+
+# Wikimedia descriptions that are only licence wording say nothing about the product.
+LICENCE_WORDING = re.compile(r"hereby|licen[cs]e|public domain dedication|creative commons|copyright|own work"
+                             r"|\bCC[- ]?(BY|0)\b", re.I)
+
+
+def product_note(description):
+    d = (description or "").strip()
+    return "" if not d or LICENCE_WORDING.search(d) else d
+
+
+def acceptable(p, known, min_width, blocked=None, titles=None):
+    """The photo's details if it may be used: allowed licence, JPEG, wide enough, no extra restrictions, not held
+    (known: Wikimedia pages; titles: title_key of photos held or taken this run), and no blocked word in its title,
+    description, author or categories."""
     ii = (p.get("imageinfo") or [{}])[0]
     md = {k: text((v or {}).get("value")) for k, v in (ii.get("extmetadata") or {}).items()}
     kind, name = photos.licence_kind(md.get("LicenseShortName"))
@@ -101,15 +132,22 @@ def acceptable(p, known, min_width):
         return None
     if md.get("Restrictions") or page in known:      # personality rights, trademarks...; or already held
         return None
+    if titles is not None and title_key(p.get("title")) in titles:      # another copy (e.g. cropped) of one held
+        return None
+    if blocked and blocked.search(" ".join([p.get("title", ""), md.get("ImageDescription", ""), md.get("Artist", ""),
+                                             md.get("ObjectName", ""), md.get("Categories", "")])):
+        return None
     author = md.get("Artist", "")[:80]
     if kind == "by" and not author:
         return None
+    if titles is not None:
+        titles.add(title_key(p.get("title")))
     return {"title": p.get("title", ""), "page": page, "url": ii.get("thumburl") or ii.get("url"),
-            "licence": name, "author": author, "description": md.get("ImageDescription", "")[:300],
+            "licence": name, "author": author, "description": product_note(md.get("ImageDescription", ""))[:300],
             "width": ii.get("width")}
 
 
-def search(query, want, known, min_width, offset=0, max_pages=MAX_PAGES, **kw):
+def search(query, want, known, min_width, offset=0, max_pages=MAX_PAGES, blocked=None, titles=None, **kw):
     """Up to `want` acceptable photos for query, looking at results from `offset` on.
 
     Returns (photos, next_offset): next_offset is where the next run should carry on, or None when Wikimedia has
@@ -123,7 +161,7 @@ def search(query, want, known, min_width, offset=0, max_pages=MAX_PAGES, **kw):
         pages = sorted((res.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
         nxt = (res.get("continue") or {}).get("gsroffset")
         for n, p in enumerate(pages, start=1):
-            f = acceptable(p, known, min_width)
+            f = acceptable(p, known, min_width, blocked, titles)
             if f:
                 out.append(f)
             if len(out) >= want:
@@ -251,6 +289,8 @@ def main():
             return 1
         rows = photos.rows_from_file(photos.download_catalogue(drive, cat, work))
     known = {r.get("source_url", "") for _, r in rows} - {""}
+    titles = {title_key(u) for u in known}          # so another copy of a photo already held is skipped
+    blocked = blocked_pattern(cfg.get("blocked_words"))
     taken = {name.lower() for name in files} | {r.get("file", "").lower() for _, r in rows}
     state = load_state(drive, args)
     budget = None
@@ -275,8 +315,12 @@ def main():
             break
         want = per if budget is None else min(per, budget - len(added))
         st = state.setdefault(s["key"], {})
+        if st.get("search") != s["search"]:     # new search words (or a new search): start from the top
+            st.clear()
+            st["search"] = s["search"]
         try:
-            found, nxt = search(s["search"], want, known, min_width, offset=int(st.get("offset", 0)))
+            found, nxt = search(s["search"], want, known, min_width, offset=int(st.get("offset", 0)),
+                                blocked=blocked, titles=titles)
         except Exception as e:  # noqa: BLE001 - carry on with the next search
             say(f"::warning::{s['key']}: the search failed ({type(e).__name__}: {str(e)[:120]})")
             continue
