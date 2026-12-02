@@ -34,7 +34,7 @@ SHORTCUT = "application/vnd.google-apps.shortcut"
 # Google-format files are exported; everything else is downloaded as it is.
 EXPORTS = {"application/vnd.google-apps.spreadsheet":
            ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx")}
-SKIP_FOLDERS = {"review", "reference", "generation-log"}   # outputs and private generator files, not inputs
+SKIP_FOLDERS = {"review", "reference", "generation-log", "photos"}   # outputs, generator inputs; not the build's
 # The generator's running cost record (types, counts and dollars only; no question content) is the one file taken
 # from a skipped folder: the site shows it as cost estimates in the Generate dialog.
 KEEP_FROM_SKIPPED = {"generation-log": "costs.json"}

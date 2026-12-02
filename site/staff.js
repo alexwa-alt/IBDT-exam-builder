@@ -348,9 +348,10 @@ const Staff = (() => {
   const mode = () => $('gen-form').elements['gen-mode'].value;
 
   function showMode() {
-    const isPhoto = mode() === 'photo';
-    $('gen-photo-box').hidden = !isPhoto;
-    $('gen-case-field').hidden = isPhoto || (TYPES[$('gen-type').value] || {}).type === 'mcq';
+    const m = mode();
+    $('gen-photo-box').hidden = m !== 'photo';
+    $('gen-bank-box').hidden = m !== 'bank';
+    $('gen-case-field').hidden = m !== 'case' || (TYPES[$('gen-type').value] || {}).type === 'mcq';
   }
 
   // Checkboxes for command terms and syllabus statements, with how often the bank already uses each.
@@ -433,7 +434,7 @@ const Staff = (() => {
     $('gen-count-label').textContent = kind === 'mcq-set' ? 'How many sets' : kind === 'challenge' ? 'How many challenges'
       : kind === 'mcq' ? `How many batches of ${MCQ_BATCH}` : 'How many';
     // A stand-alone multiple-choice question needs no case study.
-    $('gen-case-field').hidden = mode() === 'photo' || kind === 'mcq';
+    $('gen-case-field').hidden = mode() !== 'case' || kind === 'mcq';
     showType();
   }
 
@@ -508,7 +509,7 @@ const Staff = (() => {
       main = `Estimated cost: about ${money(Math.min(...all) * n)} to ${money(Math.max(...all) * n)} for ${attempts}, ` +
         'depending on the type the generator chooses.';
     }
-    const photoNote = mode() === 'photo' ? ' A photo adds a few cents.' : '';
+    const photoNote = mode() !== 'case' ? ' A photo adds a few cents.' : '';
     box.replaceChildren(...[el('b', { text: main }),
       detail ? el('span', { text: ' ' + detail }) : null,
       el('span', { class: 'muted', text: `Uses the paid Gemini key; estimates from recent runs at Google's prices.${photoNote}` })]
@@ -597,8 +598,10 @@ const Staff = (() => {
       difficulty: f.elements['gen-difficulty'].value || null,
       statements: ticked('gen-statement').join(',') || null,
       command_terms: fixed ? null : (ticked('gen-term').join(',') || null),
-      case_study: isPhoto ? null : (f.elements['gen-case'].value.trim() || null),
+      case_study: mode() === 'case' ? (f.elements['gen-case'].value.trim() || null) : null,
     };
+    // A photo from the photo bank (photos.js): its id, or "any" to let the generator choose.
+    if (mode() === 'bank') payload.bank_photo = (typeof Photos !== 'undefined' && Photos.chosen()) || 'any';
     if (genWatching) return;          // one request at a time (the button is hidden while one runs)
     const extra = {};
     if (isPhoto) {
@@ -668,5 +671,7 @@ const Staff = (() => {
     $('reject-reason').value = '';
   };
 
-  return { afterEnter, cardExtras, updateViewer, get enabled() { return enabled(); } };
+  // dispatch, watch and status are shared with the Photo bank dialog (photos.js).
+  return { afterEnter, cardExtras, updateViewer, dispatch, watch, status, NAME_KEY, showCost,
+           get enabled() { return enabled(); } };
 })();

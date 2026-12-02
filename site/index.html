@@ -30,6 +30,7 @@
       <p class="muted small" id="bank-info"></p>
     </div>
     <div class="top-actions">
+      <button type="button" id="open-photos" hidden>Photo bank…</button>
       <button type="button" id="open-generate" hidden>Generate questions…</button>
       <a href="#" id="logout">Log out</a>
     </div>
@@ -58,6 +59,7 @@
       <fieldset><legend>Command term</legend><div id="f-terms" class="checks"></div></fieldset>
       <fieldset><legend>Unit</legend><div id="f-units" class="checks"></div></fieldset>
       <fieldset><legend>Source</legend><div id="f-source" class="checks"></div></fieldset>
+      <fieldset><legend>Image source</legend><div id="f-images" class="checks"></div></fieldset>
       <fieldset><legend>Status</legend><div id="f-status" class="checks"></div></fieldset>
       <fieldset><legend>Written by</legend><div id="f-origin" class="checks"></div></fieldset>
       <fieldset><legend>Topic and syllabus statement</legend><div id="f-topics" class="tree"></div></fieldset>
@@ -164,6 +166,7 @@
       <fieldset class="gen-mode"><legend>Base the questions on</legend>
         <div class="checks">
           <label class="check"><input type="radio" name="gen-mode" value="case" checked> A past-paper case study</label>
+          <label class="check" id="gen-mode-bank" hidden><input type="radio" name="gen-mode" value="bank"> A photo from the photo bank</label>
           <label class="check"><input type="radio" name="gen-mode" value="photo"> A product photo</label>
         </div>
       </fieldset>
@@ -181,6 +184,13 @@
             placeholder="e.g. its name, materials, who it is for, anything Gemini can't see in the photo"></textarea></label>
         <label class="field">Photo credit <span class="muted">(optional, printed under the photo)</span>
           <input name="gen-credit" type="text" maxlength="120" placeholder="e.g. Photo: A. Teacher"></label>
+      </div>
+      <div id="gen-bank-box" class="gen-photo" hidden>
+        <p class="hint">Gemini writes the case study around the chosen product, and the photo is printed in the
+          question as Figure 1 with its credit. Choose one, or let the generator pick the photo that best suits the
+          syllabus statements.</p>
+        <label class="field">Show photos for <select id="gen-bank-topic"><option value="">Any topic</option></select></label>
+        <div id="gen-bank-grid" class="photo-grid pick" role="radiogroup" aria-label="Photo from the photo bank"></div>
       </div>
       <label class="field" id="gen-case-field">Past-paper case study <span class="muted">(optional)</span>
         <input name="gen-case" type="text" placeholder="e.g. 26M.2.SL.TZ1.6"></label>
@@ -224,11 +234,37 @@
   </form>
 </dialog>
 
+<!-- The photo bank: approve, reject and retire photos (photos.js) -->
+<dialog id="photos-dialog">
+  <div class="viewer-head"><h2>Photo bank</h2>
+    <button type="button" id="photos-close" aria-label="Close">✕</button></div>
+  <div class="photos-body">
+    <p class="hint">Open-licence product photos the question generator can base questions on. Only
+      <b>approved</b> photos are used. Decisions are saved in the photos catalogue in Drive when you press
+      <b>Send decisions</b>; the site updates about 5 minutes later.</p>
+    <div class="photo-tabs" role="radiogroup" aria-label="Which photos to show">
+      <label><input type="radio" name="photo-tab" value="candidate"> Waiting for review <span id="photo-n-candidate"></span></label>
+      <label><input type="radio" name="photo-tab" value="approved" checked> Approved <span id="photo-n-approved"></span></label>
+      <label><input type="radio" name="photo-tab" value="retired"> Retired or rejected <span id="photo-n-retired"></span></label>
+    </div>
+    <p id="photos-empty" class="empty-state" hidden></p>
+    <div id="photos-grid" class="photo-grid"></div>
+    <section id="photos-tray" class="review-tray" hidden>
+      <h2>Decisions to send <span id="photos-count"></span></h2>
+      <ul id="photos-list" class="paper-list"></ul>
+      <label class="field">Your name <input id="photos-name" type="text" autocomplete="name" maxlength="60"></label>
+      <button type="button" class="primary wide" id="photos-send">Send decisions</button>
+      <p id="photos-msg" class="msg" role="status"></p>
+    </section>
+  </div>
+</dialog>
+
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vault.js"></script>
 <script src="paper.js"></script>
 <script src="word.js"></script>
 <script src="app.js"></script>
 <script src="staff.js"></script>
+<script src="photos.js"></script>
 </body>
 </html>

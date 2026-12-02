@@ -105,6 +105,9 @@ design challenge without the 6 + 6 + 18 shape. Problems are listed in `build/dat
 - `source.photo`: on questions Gemini wrote from a product photo uploaded on the website. The photo is the
   question's `photo.jpg` (Figure 1); this value (part of the photo's fingerprint) groups questions written on the
   same photo, so a second one takes a different angle.
+- `source.photo_id`: on questions written on a photo from the photo bank (Drive `photos/`, see README "Photo bank"):
+  the photo's id in the catalogue. It counts how often each photo has been used. `source.photo_site` names where
+  the photo came from (e.g. "Wikimedia Commons"), for the site's **Image source** filter.
 - `review_history`: a list of decisions made with the website's Review buttons (date, who, status, reason).
   `status: rejected` questions are hidden on the site unless the Rejected filter is ticked; their reasons are
   shown to Gemini so it avoids the same problems.

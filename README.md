@@ -4,6 +4,9 @@ A staff-only website for building IB DT practice papers (first assessment 2027).
 questions by syllabus, teaching order, command term, difficulty and level, pick questions (or press **Auto-build** for a
 complete SL or HL Paper 1 or 2, laid out like the IB specimen papers), and download an exam-style PDF with a
 markscheme. Choosing Paper 1 or Paper 2 above **Your paper** also filters the question list to that paper.
+The **Image source** filter picks questions by where their figures come from: **IB Past Papers** (questions with
+`figure_rights: past-paper`), **Wikimedia Commons** (a photo-bank photo from Wikimedia, or a figure whose credit names
+it), **User-uploaded** (a photo uploaded in the Generate dialog), **No image** and **Other**.
 
 ## SL and HL Paper 2
 
@@ -59,6 +62,10 @@ review/DT_bank_review_pack.pdf ◄──  review pack uploaded back to Drive
 | `site/` | The website: `vault.js` (unlocking), `app.js` (filters, cards, paper list), `paper.js` (PDF) |
 | `.github/workflows/build.yml` | The automatic build and publish |
 | `scripts/generator/` | The Gemini question generator (see "Gemini question generator" below) |
+| `scripts/generator/photos.py` | Reads the photo bank (Drive `photos/`) and chooses a photo for a question |
+| `scripts/photo_site.py` | Puts the photo bank's catalogue and small previews into the site (nightly build) |
+| `scripts/photo_review.py` | Saves the website's photo decisions (Approve, Reject, Retire) in the catalogue |
+| `site/photos.js` | The website's photo-bank picker (Generate dialog) and Photo bank dialog |
 | `scripts/review_apply.py` | Saves review decisions made on the website into Drive |
 | `scripts/request_crypto.py` | Opens the encrypted requests the website's Generate and Review buttons send |
 | `site/staff.js` | The website's Generate questions dialog and Review buttons |
@@ -226,6 +233,76 @@ leaves the browser, so the public Actions page shows only scrambled text.
    Actions → **Catalogue case studies** → **Run workflow** with **Only re-tag the saved case studies** ticked. It asks
    Gemini which SL and HL topics each saved case study suits (a few cheap calls) and keeps everything else.
 
+### Photo bank (open-licence product photos)
+A folder of product photos in Drive that the generator can base questions on, alongside the past-paper case studies.
+Each photo is printed as **Figure 1** with its credit line underneath, exactly like a photo uploaded on the website,
+and the question records which photo it used (`source.photo_id`), so no photo is used more than twice
+(`max_questions_per_photo` in `generator.yaml`) and a second question on it takes a different angle.
+
+**What's in Drive.** The bank folder has a `photos` folder holding the photos (JPEG, PNG or WebP) and a Google Sheet
+called `catalogue` (or an uploaded `catalogue.xlsx` or `catalogue.csv`) with one row per photo. Row 1 holds the column
+headings:
+
+| Column | What to put | Needed? |
+|---|---|---|
+| `file` | The photo's file name in `photos`, e.g. `kettle.jpg` | Yes |
+| `id` | A short name, e.g. `steel-kettle`. Blank = made from the file name | No |
+| `product` | What it is, e.g. "stainless steel electric kettle" | Recommended |
+| `product_note` | Facts the photo can't show: materials, maker, users, price, where it's sold | Recommended |
+| `topics` | Syllabus topics it suits, e.g. `A1.1, B2.1`. Blank = any topic | Recommended |
+| `author` | Who took the photo | For CC BY and CC BY-SA |
+| `licence` | `CC0`, `Public domain`, `CC BY 4.0`, `CC BY-SA 4.0` (any version) or `Own photo` | Yes |
+| `source_url` | The page the photo came from (the evidence of its licence) | For CC BY and CC BY-SA |
+| `credit` | Printed under the photo as [Source: …]. Blank = made from author, licence and site, e.g. "J. Smith, CC BY-SA 4.0, via Wikimedia Commons" | No |
+| `status` | Blank or `approved` = may be used; `candidate`, `retired` or `rejected` = not used | No |
+
+**Licences.** Only photos anyone may reuse and adapt are allowed: CC0 and public domain (no conditions), CC BY
+(credit the author) and CC BY-SA (credit the author; anything adapted from the photo is shared on the same terms),
+plus photos taken by staff or students (`Own photo`). Rows with an **NC** (non-commercial) or **ND** (no changes)
+licence, or one the generator doesn't recognise, are skipped and listed as a warning on the run page, as are rows
+whose file is missing or whose CC BY photo has no author or source. Good places to look: Wikimedia Commons
+(each photo's page shows its licence and author), [Openverse](https://openverse.org) (searches many CC collections),
+and museum open-access collections (Cooper Hewitt, Smithsonian, Rijksmuseum, the Met; mostly CC0). Avoid photos with
+recognisable people (crop them out) and photos dominated by a logo.
+
+**How the generator uses it.** For each question (other than stand-alone multiple-choice ones) it uses a bank photo
+while fewer than `target_share.bank_photo` (30%) of the bank's questions are on bank photos, and always when no
+past-paper case study is left (instead of inventing a context). It picks the approved photo whose `topics` best
+match the question's syllabus statements, used least so far. A photo with topics is only chosen for a question that
+shares one of them; a photo with no topics suits any question. The product and its note are given to the AI as facts.
+To ask for one photo, type `photo:` and its id in the **case_study** box when running **Generate questions** (or
+**Generate questions with Claude**), e.g. `photo:steel-kettle`. Naming a past-paper case study, or uploading a photo
+on the website, leaves the bank out of that run.
+
+**On the website.** Staff with the password see two things (both need the website buttons, step 4 of "Setting up
+the generator"):
+- **Generate questions… → A photo from the photo bank** shows the approved photos, with a topic filter and how many
+  questions each has been used for. Pick one, or **Let the generator choose** (the approved photo that best suits the
+  syllabus statements, even if it has been used before).
+- **Photo bank…** (top right) lists the photos under **Waiting for review** (status `candidate`), **Approved**, and
+  **Retired or rejected**, each with its preview, licence, author, a link to its source page, its topics and any
+  problem that stops it being used. **Approve** and **Reject** (with a reason) are offered for photos waiting for
+  review, **Retire** for approved ones (e.g. once it has been used enough), and **Approve** again for retired ones.
+  Decisions collect in **Decisions to send**; type your name and press **Send decisions**. The **Apply reviews**
+  workflow writes each one into the catalogue (the `status` cell, plus `reviewed_by`, `reviewed_on` and
+  `review_note` columns it adds at the end if they're missing) and rebuilds the site.
+
+The nightly build (`scripts/photo_site.py`) makes a small preview of every photo in the catalogue and encrypts the
+previews and the catalogue into the site, like the questions. If the photo bank can't be read the site still
+publishes, without it.
+
+**Access (once).** The robot account reads `photos` with the Viewer access it already has on the bank folder, which is
+all the generator and the nightly build need. For the website's **Send decisions** it must also edit the catalogue:
+1. In Drive, open the `catalogue` Sheet → **Share** → add the robot account's address (it ends in
+   `iam.gserviceaccount.com`) as **Editor**. (With a `catalogue.xlsx` or `.csv` instead, give it **Contributor** on
+   the `photos` folder.)
+2. In <https://console.cloud.google.com>, choose the robot account's project → **APIs & Services** → **Library** →
+   search **Google Sheets API** → **Enable**. The decisions are written cell by cell, so other edits to the Sheet are
+   never overwritten.
+
+If either step is missing, the Apply reviews run page says which. Anyone who can edit the Drive folder can still
+add, approve or retire photos directly in the Sheet.
+
 ### Writing questions with Claude (hand-started, owner approval)
 A second generator writes questions with **Claude** (Anthropic's model) instead of Gemini. It usually gets more
 questions right, but costs more, so it is kept out of the staff website: only the repository owner can start it, and
@@ -327,6 +404,8 @@ A trial generation without uploading (needs `GEMINI_API_KEY` and a local `case_s
 ```bash
 python scripts/generator/generate.py --source local-source --catalogue case_studies.json --dry-run --out drafts-out
 ```
+Add `--photo-bank local-photos` to use a local copy of the `photos` folder (with `catalogue.xlsx` or
+`catalogue.csv`), `--bank-photo steel-kettle` to ask for one photo, or `--no-bank-photos` to leave the bank out.
 Then open <http://localhost:8000>. (The login needs `localhost` or `https://`: browsers only allow the
 built-in encryption on secure addresses.)
 

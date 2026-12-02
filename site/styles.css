@@ -251,3 +251,34 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .gen-progress.none .gen-progress-text b { color: var(--warn); }
 .gen-retry { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
 .gen-retry button { flex: 1 1 14rem; }
+
+/* Photo bank (photos.js): the Generate dialog's picker and the Photo bank dialog */
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem; }
+.photo-grid.pick { max-height: 340px; overflow-y: auto; padding: .15rem; }
+.photo-tile { display: flex; flex-direction: column; gap: .2rem; padding: .4rem; border: 1px solid var(--line);
+  border-radius: 6px; cursor: pointer; font-size: .85rem; font-weight: 400; }
+.photo-tile b { font-size: .85rem; }
+.photo-tile img, .photo-any { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #fff; border-radius: 4px; }
+.photo-any { display: grid; place-items: center; font-size: 2rem; color: var(--muted); background: var(--bg); }
+.photo-tile input { position: absolute; opacity: 0; pointer-events: none; }
+.photo-tile:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.photo-tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.photos-body { padding: 1rem; }
+.photo-tabs { display: flex; flex-wrap: wrap; gap: .25rem; margin: 0 0 .75rem; border: 1px solid var(--line);
+  border-radius: 6px; padding: .2rem; }
+.photo-tabs label { flex: 1 1 10rem; text-align: center; padding: .35rem .4rem; border-radius: 4px; cursor: pointer; font-size: .9rem; }
+.photo-tabs input { position: absolute; opacity: 0; pointer-events: none; }
+.photo-tabs label:has(input:checked) { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.photo-tabs label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+#photos-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: .75rem; }
+.photo-card { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: .75rem; padding: .6rem;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.photo-img img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #fff; border-radius: 4px; }
+.photo-info p { margin: .25rem 0; }
+.photo-info .small { font-size: .82rem; }
+.photo-problem { color: var(--bad); }
+.photo-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
+.photo-actions button.chosen { outline: 2px solid var(--accent); }
+.photo-card .reject-row { margin-top: .4rem; }
+#photos-tray { margin: 1rem 0 0; }
+@media (max-width: 520px) { .photo-card { grid-template-columns: minmax(0, 1fr); } }

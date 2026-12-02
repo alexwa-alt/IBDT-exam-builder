@@ -4,6 +4,9 @@ The site sends an encrypted request (see request_crypto.py):
   {"kind": "review", "sent": <ms>, "by": "<reviewer name>",
    "items": [{"id": "<question id>", "status": "reviewed" | "published" | "rejected" | "draft", "reason": "..."}]}
 
+and, from the Photo bank dialog, "photos": [{"id": "<photo id>", "status": "approved" | "rejected" | "retired" |
+"candidate", "reason": "..."}], saved in the photos/catalogue Sheet by photo_review.py.
+
 For each item, questions/<id>/question.yaml in Drive gets:
   - its top-level  status:  line changed (nothing else in the question is touched), and
   - an entry added to a  review_history:  list at the end of the file (who, when, decision, reason).
@@ -100,6 +103,29 @@ def main():
         print(f"{qid}: {status}")
         summary.append(f"- `{qid}` → {status}")
         done += 1
+    pics = [p for p in (req.get("photos") or [])[:200] if isinstance(p, dict)]
+    if pics:
+        import tempfile
+        import photo_review
+        ok = [{"id": str(p.get("id", ""))[:80], "status": str(p.get("status", "")), "reason": str(p.get("reason") or "")}
+              for p in pics if ID_RE.match(str(p.get("id", ""))) and p.get("status") in photo_review.STATUSES]
+        failed += len(pics) - len(ok)
+        try:
+            with tempfile.TemporaryDirectory() as work:
+                missing = photo_review.apply(drive, ok, by, work)
+        except Exception as e:  # noqa: BLE001 - say why, in plain words
+            print(f"::error::Photo bank: {e}")
+            summary.append(f"- **Photo bank decisions not saved: {e}**")
+            failed += len(ok)
+        else:
+            for p in ok:
+                if p["id"] in missing:
+                    print(f"::warning::photo {p['id']}: not in the catalogue")
+                    failed += 1
+                else:
+                    print(f"photo {p['id']}: {p['status']}")
+                    summary.append(f"- photo `{p['id']}` → {p['status']}")
+                    done += 1
     summary.append(f"\n{done} change(s) saved to Drive; {failed} skipped.")
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if path:

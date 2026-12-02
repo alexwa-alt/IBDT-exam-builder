@@ -58,6 +58,7 @@ def site_settings():
         if float(cfg.get("usd_to_thb") or 0) > 0:
             settings["usd_to_thb"] = float(cfg["usd_to_thb"])
         settings["price_per_million"] = cfg.get("price_per_million")
+        settings["max_questions_per_photo"] = int(cfg.get("max_questions_per_photo") or 2)
     except Exception:  # noqa: BLE001 - the site still works (in US dollars only) without them
         pass
     return settings
@@ -128,6 +129,12 @@ def main():
     if (build / "data" / "costs.json").is_file():
         put("costs.json", (build / "data" / "costs.json").read_bytes())
     put("settings.json", json.dumps(site_settings()).encode("utf-8"))
+    # Optional: the photo bank's catalogue and previews (photo_site.py), for the Generate and Photo bank dialogs.
+    if (build / "data" / "photos.json").is_file():
+        put("photos.json", (build / "data" / "photos.json").read_bytes())
+        for p in json.loads((build / "data" / "photos.json").read_text(encoding="utf-8")).get("photos", []):
+            if p.get("thumb") and (build / p["thumb"]).is_file():
+                put(p["thumb"], (build / p["thumb"]).read_bytes())
     # Optional: a fine-grained GitHub token (Actions: read and write on this repository only) that lets the
     # site's Generate and Review buttons start workflows. Encrypted like everything else.
     token = os.environ.get("GEN_DISPATCH_TOKEN", "").strip()

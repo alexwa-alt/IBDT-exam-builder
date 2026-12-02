@@ -134,7 +134,8 @@ const Vault = (() => {
     // A blob: URL (temporary in-memory address) for an image, for <img src>.
     imageURL(name) {
       if (!urls.has(name)) {
-        const p = this.bytes(name).then(b => URL.createObjectURL(new Blob([b], { type: 'image/png' })));
+        const type = /\.jpe?g$/i.test(name) ? 'image/jpeg' : 'image/png';
+        const p = this.bytes(name).then(b => URL.createObjectURL(new Blob([b], { type })));
         p.catch(() => urls.delete(name));
         urls.set(name, p);
       }

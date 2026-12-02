@@ -270,6 +270,10 @@ def to_question(draft, qid, *, target, case_study, model, photo=None):
         source = {"type": "original"}
     if photo:
         source["photo"] = photo["sha256"][:16]     # groups questions written on the same photo
+        if photo.get("id"):
+            source["photo_id"] = photo["id"]           # the photo bank's id for it (photos.py)
+        if photo.get("site"):
+            source["photo_site"] = photo["site"]       # where it came from, e.g. "Wikimedia Commons"
     note = clean(d.get("source_note") or "")
     if d.get("past_paper_images"):
         note += " Past-paper images that could be added: " + clean(d["past_paper_images"])
