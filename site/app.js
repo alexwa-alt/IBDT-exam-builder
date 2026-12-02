@@ -6,7 +6,8 @@ const UNIT_NAMES = {};
 const DIFFICULTY = { 1: 'Foundation', 2: 'Standard', 3: 'Challenging' };
 const SOURCE_TYPES = { 'original': 'Original', 'past-paper case study': 'Past-paper case study' };
 const STATUS = { draft: 'Draft', reviewed: 'Reviewed', published: 'Published', rejected: 'Rejected' };
-const ORIGIN = { staff: 'Staff', ai: 'AI (Gemini)' };
+// Who wrote a question: tags.json 'generated' is the AI that wrote it ("gemini" or "claude"), blank for staff.
+const ORIGIN = { staff: 'Staff', gemini: 'AI (Gemini)', claude: 'AI (Claude)' };
 // Where a question's figures come from (build_bank.py image_sources); a question can have several.
 const IMAGE_SOURCES = { 'past-paper': 'IB Past Papers', wikimedia: 'Wikimedia Commons', uploaded: 'User-uploaded',
                         none: 'No image', other: 'Other' };
@@ -72,7 +73,7 @@ const F = {   // current filters; each Set holds ticked options (empty = no rest
 const GROUPS = {   // how each checkbox group reads a question (a question may have several values)
   rows: q => q.rows, marks: q => [q.marks], difficulty: q => [q.difficulty], terms: q => q.command_terms,
   units: q => q.units, source: q => [q.sourceType], status: q => [q.status], statements: q => q.statements,
-  origin: q => [q.generated ? 'ai' : 'staff'], level: q => [q.level], kind: q => [q.kind], paper: q => [q.paper],
+  origin: q => [q.generated === 'claude' ? 'claude' : q.generated ? 'gemini' : 'staff'], level: q => [q.level], kind: q => [q.kind], paper: q => [q.paper],
   images: q => q.image_sources || ['none'],
 };
 // Whether a question can go on the current paper: SL papers take SL short questions only.
