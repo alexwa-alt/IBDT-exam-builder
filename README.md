@@ -379,6 +379,13 @@ workflow's (count, level, kind, marks, difficulty, statements, case study, comma
 run page lists what was added and roughly what it cost, and the site is rebuilt. If you change your mind, click
 **Reject** instead and nothing is spent.
 
+**Top up** (tick box): instead of choosing what to write, the run works out how many full papers' worth of every
+paper the bank holds (SL and HL, Paper 1 and Paper 2, counted exactly as in the catalogue's Coverage sheet, by
+`scripts/generator/capacity.py`) and writes whatever is needed for a quarter of a paper more (`top_up_papers` in
+`generator.yaml`). For example, a bank that can make 1.5 of every paper is topped up to 1.75. The run page starts with
+the plan ("writing 3 question(s): 1 x SL MCQ set of 3, ..."). A run writes at most `top_up_max_questions` (20); if
+a question fails review, or more were needed, tick Top up again: it aims at the same quarter until it is reached.
+
 **Settings** are under `claude:` in `generator.yaml`: the model (`claude-opus-5-5`), `effort` (how hard Claude
 thinks: `low` … `max`; higher costs more), `revision_effort` (for repairs and revisions, `medium`: cheaper), and
 prices for the cost estimate in the run summary. The specimen pages go first in every request and can be kept by
