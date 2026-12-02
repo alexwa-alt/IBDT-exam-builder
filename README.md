@@ -326,8 +326,9 @@ all the generator and the nightly build need. For the website's **Send decisions
 If either step is missing, the Apply reviews run page says which. Anyone who can edit the Drive folder can still
 add, approve or retire photos directly in the Sheet.
 
-**Collecting photos automatically.** On the website: **Generate questions…** → **Find more photos for the photo bank**
-(at the bottom). Type a product to search for, or leave it blank to work through the department's list; choose how
+**Collecting photos automatically.** Every night (03:37 Bangkok) the **Collect photos** job keeps the review queue
+topped up; staff can also start it on the website: **Generate questions…** → **Find more photos for the photo bank**
+(at the bottom), or the **Find more photos** tab of the **Photo bank…** dialog. Type a product to search for, or leave it blank to work through the department's list; choose how
 many products and photos per product; press **Find photos**. A progress bar follows the job (it carries on if the
 dialog is closed or the page reloaded), and when it ends says whether photos were added, with a link to the run page
 listing them. It is free: it doesn't use Gemini. The same job can be started by hand: Actions → **Collect photos** →
@@ -339,9 +340,19 @@ extra restrictions (such as a recognisable person's personality rights), that th
 author, licence, Wikimedia page, the search's product name and topics, and Wikimedia's own description in
 `product_note` (check it when approving: it is given to the AI as facts about the product). New columns `found_by`
 and `found_on` record the search and the date. The site rebuilds afterwards so the candidates appear.
-- Leave the boxes blank to run the searches listed under `photo_collect:` in `generator.yaml` (product, topics and
-  search words for about 30 products; add or remove lines freely). Each run takes the `searches_per_run` (5) searches
-  with the fewest photos so far and adds up to `per_search` (3) photos for each.
+- **Nightly.** While fewer than `max_waiting` (200) photos are waiting for review, the night's run adds up to
+  `nightly.per_search` (3) photos for each of `nightly.searches` (8) products, never more than are needed to reach 200,
+  and stops after `nightly.max_minutes` (40). Once 200 are waiting it collects nothing; as staff approve or reject
+  photos, the following nights refill the queue, so it stays at about 200.
+- **The product list.** Runs with the boxes left blank work through the searches listed under `photo_collect:` in
+  `generator.yaml`: about 170 products, each with its search words, product name and topics (add or remove lines
+  freely; keep a line's `key` once photos have been found with it). A run takes the products with the fewest photos
+  in the catalogue so far (rejected ones count too, so a search that finds poor photos doesn't keep coming first).
+- **Never the same photos twice.** Each search remembers how far through Wikimedia's results it has got, in Drive
+  `generation-log/photo_collect_state.json`, and the next run carries on from there. A search whose results have run
+  out is not tried again; delete its line from that file to start it from the top.
+- Runs started by hand or from the website take `searches_per_run` (5) products and `per_search` (3) photos each
+  unless told otherwise, and aren't held back by the 200 limit.
 - Or type a **search** (e.g. `solar lantern`), optionally with a **product** name and **topics** (e.g. `A3.4, C2.1`),
   to collect photos of one product.
 - It runs on GitHub's computers and identifies itself to Wikimedia with this repository's address, as Wikimedia asks
