@@ -136,6 +136,12 @@
           <input id="reviewer-name" type="text" autocomplete="name" maxlength="60">
         </label>
         <button type="button" class="primary wide" id="send-reviews">Send reviews</button>
+        <div id="review-progress" class="gen-progress save-progress" hidden>
+          <progress id="review-bar" max="100" value="0" aria-label="Progress of saving the reviews"></progress>
+          <p id="review-progress-text" class="gen-progress-text" aria-live="polite"></p>
+          <p class="hint" id="review-progress-hint">You can carry on using the site; the bar keeps going.</p>
+          <button type="button" class="primary" id="review-reload" hidden>Reload the page</button>
+        </div>
         <p id="review-msg" class="msg" role="status"></p>
       </section>
       <div class="panel-head"><h2>Your paper<button type="button" class="help" aria-label="About Your paper">?</button>
@@ -375,7 +381,7 @@
       <ul id="photos-list" class="paper-list"></ul>
       <label class="field">Your name <input id="photos-name" type="text" autocomplete="name" maxlength="60"></label>
       <button type="button" class="primary wide" id="photos-send">Send decisions</button>
-      <div id="photos-progress" class="gen-progress" hidden>
+      <div id="photos-progress" class="gen-progress save-progress" hidden>
         <progress id="photos-bar" max="100" value="0" aria-label="Progress of saving the decisions"></progress>
         <p id="photos-progress-text" class="gen-progress-text" aria-live="polite"></p>
         <p class="hint" id="photos-progress-hint">You can close this window or carry on using the site; the bar keeps going.</p>
