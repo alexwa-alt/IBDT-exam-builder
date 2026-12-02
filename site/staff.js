@@ -73,25 +73,129 @@ const Staff = (() => {
     if (!r.ok) throw new Error(`GitHub could not start the job (error ${r.status}).`);
   }
 
-  // Follow the newest run of a workflow started after `since`, calling show(text, kind, url) as it changes.
-  function watch(workflow, since, show, doneText) {
-    const stop = Date.now() + 40 * 60 * 1000;
-    const tick = async () => {
-      try {
-        const r = await fetch(`https://api.github.com/repos/${cfg.repo}/actions/workflows/${workflow}/runs?event=workflow_dispatch&per_page=5`,
-          { headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json' } });
-        const runs = r.ok ? (await r.json()).workflow_runs : [];
-        const run = runs.find(x => new Date(x.created_at).getTime() >= since - 60000);
-        if (run && run.status === 'completed') {
-          if (run.conclusion === 'success') show(doneText, 'good', run.html_url);
-          else show(`The job finished with a problem (${run.conclusion}).`, 'bad', run.html_url);
-          return;
+  // ---------------------------------------------------------------- Saving decisions: progress bar
+  // Used by Send reviews (questions) and Send decisions (Photo bank). Follows two GitHub jobs: Apply reviews
+  // (review.yml) saves the decisions in Drive, then starts Build and publish (build.yml), which updates the site.
+  // GitHub reports each job's stage but not how far through a stage it is, so the longer stages are estimated from
+  // the time taken. The run being followed is remembered (opts.key), so the bar picks up again after a reload.
+  // opts: {prefix, key, tray, saving, what, onEnd}; the page has #<prefix>-progress, -bar, -progress-text,
+  // -progress-hint and -reload.
+  const SAVE_LIMIT = 30 * 60 * 1000;
+  const BUILD_SECONDS = 240;                        // a typical site build and publish
+  const ageSeconds = (t, from) => Math.max(0, (Date.now() - new Date(t || from).getTime()) / 1000);
+  const latestRun = async (workflow, after) => {
+    const runs = await github(`actions/workflows/${workflow}/runs?event=workflow_dispatch&per_page=5`);
+    return runs && runs.workflow_runs.find(x => new Date(x.created_at).getTime() >= after - 60000);
+  };
+  const jobSteps = async run => {
+    const jobs = await github(`actions/runs/${run.id}/jobs`);
+    return (jobs && jobs.jobs && jobs.jobs[0] && jobs.jobs[0].steps) || [];
+  };
+
+  function saveTracker(opts) {
+    const id = suffix => $(`${opts.prefix}-${suffix}`);
+    let watching = false;
+
+    function bar(value, text, kind) {
+      id('progress').hidden = false;
+      id('progress').classList.toggle('none', kind === 'none');
+      id('progress-hint').hidden = !!kind;
+      id('reload').hidden = kind !== 'done';
+      const b = id('bar');
+      b.value = kind ? 100 : Math.max(b.value, Math.round(value));       // never goes backwards
+      id('progress-text').replaceChildren(...(Array.isArray(text) ? text : [text]));
+      $(opts.tray).hidden = false;
+    }
+    function stop(value, text, kind) {             // the last message: stop following
+      watching = false;
+      store.set(opts.key, null);
+      bar(value, text, kind);
+    }
+    function end() {                               // hide the bar again (the request could not be sent)
+      watching = false;
+      store.set(opts.key, null);
+      id('progress').hidden = true;
+      id('bar').value = 0;
+      if (opts.onEnd) opts.onEnd();
+    }
+
+    // Stage 1 (up to 45%): saving the decisions in Drive.
+    async function checkReview(run) {
+      const r = await latestRun('review.yml', run.since);
+      if (!r || r.status === 'queued' || r.status === 'waiting' || r.status === 'pending') {
+        return bar(5, 'Waiting for GitHub to start the job…');
+      }
+      const steps = await jobSteps(r);
+      const saving = steps.find(x => /^Save the decisions/.test(x.name));
+      const rebuild = steps.find(x => /^Rebuild the site/.test(x.name));
+      if (r.status === 'completed') {
+        if (r.conclusion !== 'success') {
+          return stop(100, [el('b', { text: `${opts.what} could not be saved. ` }), 'Try sending them again, or ask ' +
+            'the site administrator to check the Apply reviews job.'], 'none');
         }
-        if (run) show(run.status === 'queued' ? 'Waiting to start…' : 'Working… (this page can be closed)', '', run.html_url);
-      } catch (e) { /* network blip: try again */ }
-      if (Date.now() < stop) setTimeout(tick, 15000);
+        if (rebuild && rebuild.conclusion === 'skipped') {          // nothing in Drive changed
+          return stop(100, [el('b', { text: 'Done. ' }), 'Nothing needed changing.'], 'unchanged');
+        }
+      }
+      if (rebuild && rebuild.started_at) {
+        run.buildSince = new Date(rebuild.started_at).getTime();
+        store.set(opts.key, run);
+        return bar(45, 'Saved. Starting the site update…');
+      }
+      if (saving && saving.started_at) {
+        return bar(20 + 20 * Math.min(ageSeconds(saving.started_at) / 60, 0.95), opts.saving);
+      }
+      bar(10, 'Setting up…');
+    }
+
+    // Stage 2 (45% to 100%): the site build and publish, so the page shows the decisions once reloaded.
+    async function checkBuild(run) {
+      const b = await latestRun('build.yml', run.buildSince);
+      if (!b || b.status !== 'in_progress' && b.status !== 'completed') {
+        return bar(50, 'Saved. Waiting for the site update to start…');
+      }
+      if (b.status === 'completed') {
+        if (b.conclusion === 'success') {
+          return stop(100, [el('b', { text: 'Finished. ' }), `${opts.what} are saved and the site is updated: ` +
+            'reload the page to see them.'], 'done');
+        }
+        return stop(100, [el('b', { text: `${opts.what} are saved, ` }), 'but the site update stopped with a ' +
+          'problem. They will show after the next update (every night), or ask the site administrator.'], 'none');
+      }
+      const took = ageSeconds(b.run_started_at, b.created_at);
+      const left = Math.ceil((BUILD_SECONDS - took) / 60);
+      bar(55 + 40 * Math.min(took / BUILD_SECONDS, 0.97), 'Saved. Updating the site… ' +
+        (left > 0 ? `about ${left} minute${left === 1 ? '' : 's'} left.` : 'nearly there.'));
+    }
+
+    function follow(run) {
+      if (watching) return;
+      watching = true;
+      store.set(opts.key, run);
+      const tick = async () => {
+        if (!watching) return;
+        try {
+          if (!run.buildSince) await checkReview(run); else await checkBuild(run);
+        } catch (e) { /* network blip: try again */ }
+        if (!watching) return;
+        if (Date.now() < run.since + SAVE_LIMIT) setTimeout(tick, 10000);
+        else stop(100, [el('b', { text: 'Still not finished after 30 minutes. ' }), `${opts.what} may still be ` +
+          'saved: reload the page later to check, or ask the site administrator.'], 'none');
+      };
+      setTimeout(tick, 3000);
+    }
+
+    id('reload').onclick = () => location.reload();
+    return {
+      busy: () => watching,
+      sending() { id('bar').value = 0; bar(2, 'Sending…'); },
+      watch(since) { bar(5, 'Waiting for GitHub to start the job…'); follow({ since }); },
+      end,
+      resume() {                                   // a save still running when the page was last open
+        const run = store.get(opts.key);
+        if (run && run.since && Date.now() - run.since < SAVE_LIMIT) { bar(5, 'Checking on your decisions…'); follow(run); }
+      },
     };
-    setTimeout(tick, 5000);
   }
 
   // ---------------------------------------------------------------- Generate progress bar
@@ -256,11 +360,10 @@ const Staff = (() => {
     btn.onclick = () => sendRequest({ ...p }, lastRequest.extra);
   }
 
-  function status(id, text, kind, url) {
+  function status(id, text, kind) {
     const m = $(id);
     m.replaceChildren(text);
     m.className = 'msg' + (kind ? ' ' + kind : '');
-    if (url) m.append(' ', el('a', { href: url, target: '_blank', rel: 'noopener', text: 'Details' }));
   }
 
   // ---------------------------------------------------------------- reviews
@@ -277,7 +380,8 @@ const Staff = (() => {
 
   function renderTray() {
     const ids = Object.keys(pending).filter(id => byId.has(id));
-    $('review-tray').hidden = !ids.length;
+    $('review-tray').hidden = !ids.length && $('review-progress').hidden && !$('review-msg').textContent;
+    $('send-reviews').disabled = !ids.length;
     $('review-list').replaceChildren(...ids.map(id => el('li', {},
       el('span', {}, el('a', { href: '#', text: byId.get(id).title,
         onclick: e => { e.preventDefault(); openViewer(id); } }), ` → ${LABEL[pending[id].status]}`,
@@ -287,28 +391,29 @@ const Staff = (() => {
     $('review-count').textContent = ids.length ? `(${ids.length})` : '';
   }
 
+  let reviewTracker = null;          // the progress bar under Send reviews (saveTracker)
+
   async function sendReviews() {
     const name = $('reviewer-name').value.trim();
     if (!name) { status('review-msg', 'Type your name first, so the bank records who reviewed.', 'bad'); $('reviewer-name').focus(); return; }
     store.set(NAME_KEY, name);
     const items = Object.entries(pending).filter(([id]) => byId.has(id))
       .map(([id, d]) => ({ id, status: d.status, reason: d.reason }));
-    if (!items.length) return;
+    if (!items.length || reviewTracker.busy()) return;
     const btn = $('send-reviews');
     btn.disabled = true;
-    status('review-msg', 'Sending…');
+    status('review-msg', '');
+    reviewTracker.sending();
     const since = Date.now();
     try {
       await dispatch('review.yml', { kind: 'review', by: name, items });
       for (const it of items) sent[it.id] = { status: it.status, at: since };
       pending = {}; save(); renderTray(); refresh();
-      $('review-tray').hidden = false;
-      status('review-msg', 'Sent. Saving to the bank…');
-      watch('review.yml', since, (t, k, u) => status('review-msg', t, k, u),
-        'Saved. The site is rebuilding: reload in about 5 minutes to see the changes.');
+      reviewTracker.watch(since);
     } catch (e) {
+      reviewTracker.end();
       status('review-msg', e.message, 'bad');
-    } finally { btn.disabled = false; }
+    } finally { btn.disabled = !Object.keys(pending).some(id => byId.has(id)); }
   }
 
   // Badges on a card: "AI draft", and a decision waiting to be sent or saved.
@@ -646,12 +751,15 @@ const Staff = (() => {
       watchGenerate(run.since, run.count || 1, run.what, run.payload);
     }
     $('reviewer-name').value = store.get(NAME_KEY) || '';
+    reviewTracker.resume();
     $('gen-name').value = store.get(NAME_KEY) || '';
     renderTray();
     if (Object.keys(pending).length || Object.keys(sent).length) refresh();
   }
 
   $('send-reviews').onclick = sendReviews;
+  reviewTracker = saveTracker({ prefix: 'review', key: 'dt-review-save-run', tray: 'review-tray',
+    saving: 'Saving your reviews in the question bank…', what: 'Your reviews', onEnd: () => renderTray() });
   $('open-generate').onclick = () => {
     if (!$('gen-name').value) $('gen-name').value = store.get(NAME_KEY) || '';
     presetWhat(); showCost();
@@ -675,7 +783,7 @@ const Staff = (() => {
     $('reject-reason').value = '';
   };
 
-  // dispatch, watch and status are shared with the Photo bank dialog (photos.js).
-  return { afterEnter, cardExtras, updateViewer, dispatch, watch, status, github, NAME_KEY, showCost,
+  // dispatch, saveTracker and status are shared with the Photo bank dialog (photos.js).
+  return { afterEnter, cardExtras, updateViewer, dispatch, saveTracker, status, github, NAME_KEY, showCost,
            get enabled() { return enabled(); } };
 })();

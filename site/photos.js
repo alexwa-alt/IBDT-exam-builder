@@ -6,7 +6,7 @@
 //  - Find more photos: in the Generate dialog and as a tab in the Photo bank dialog (the same form moves between them).
 //  - Photo bank dialog: anyone with the staff password can approve, reject or retire photos. Decisions collect
 //    here and go to review.yml (scripts/review_apply.py -> photo_review.py), which saves them in the catalogue.
-// Uses app.js globals ($, el, store, syllabus) and staff.js (Staff.dispatch, Staff.watch, Staff.status).
+// Uses app.js globals ($, el, store, syllabus) and staff.js (Staff.dispatch, Staff.saveTracker, Staff.status).
 'use strict';
 
 const Photos = (() => {
@@ -158,7 +158,7 @@ const Photos = (() => {
       ? 'The photo bank is empty. Add photos and rows to the photos folder and catalogue Sheet in Drive (see the README).'
       : t === 'candidate' ? 'No photos are waiting for review.' : 'None.';
     const ids = Object.keys(pending).filter(id => byPid(id));
-    $('photos-tray').hidden = !ids.length && !$('photos-msg').textContent;
+    $('photos-tray').hidden = !ids.length && !$('photos-msg').textContent && $('photos-progress').hidden;
     $('photos-count').textContent = ids.length ? `(${ids.length})` : '';
     $('photos-list').replaceChildren(...ids.map(id => el('li', {},
       el('span', {}, `${byPid(id).product || id} → ${LABEL[pending[id].status]}`,
@@ -169,24 +169,27 @@ const Photos = (() => {
     $('photos-send').disabled = !ids.length;
   }
 
+  // The progress bar under Send decisions (staff.js saveTracker): follows the save and then the site update.
+  let tracker = null;
+
   async function send() {
     const name = $('photos-name').value.trim();
     if (!name) { Staff.status('photos-msg', 'Type your name first, so the catalogue records who decided.', 'bad'); $('photos-name').focus(); return; }
     store.set(Staff.NAME_KEY, name);
     const photos = Object.entries(pending).filter(([id]) => byPid(id))
       .map(([id, d]) => ({ id, status: d.status, reason: d.reason }));
-    if (!photos.length) return;
+    if (!photos.length || tracker.busy()) return;
     $('photos-send').disabled = true;
-    Staff.status('photos-msg', 'Sending…');
+    Staff.status('photos-msg', '');
+    tracker.sending();
     const since = Date.now();
     try {
       await Staff.dispatch('review.yml', { kind: 'review', by: name, items: [], photos });
       for (const p of photos) sent[p.id] = { status: p.status, at: since };
       pending = {}; save(); render();
-      Staff.status('photos-msg', 'Sent. Saving to the catalogue…');
-      Staff.watch('review.yml', since, (t, k, u) => Staff.status('photos-msg', t, k, u),
-        'Saved. The site is rebuilding: reload in about 5 minutes to see the changes.');
+      tracker.watch(since);
     } catch (e) {
+      tracker.end();
       Staff.status('photos-msg', e.message, 'bad');
     } finally { render(); }
   }
@@ -393,6 +396,9 @@ const Photos = (() => {
     $('photos-dialog').addEventListener('close', () => placeCollect(false));   // back into the Generate dialog
     document.querySelectorAll('input[name=photo-tab]').forEach(r => r.addEventListener('change', render));
     $('photos-send').onclick = send;
+    tracker = Staff.saveTracker({ prefix: 'photos', key: 'dt-photo-save-run', tray: 'photos-tray',
+      saving: 'Saving your decisions in the photos catalogue…', what: 'Your decisions', onEnd: render });
+    tracker.resume();
   }
 
   return { afterEnter, chosen: () => pick, approved: () => list.filter(usable).length };

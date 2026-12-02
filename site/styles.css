@@ -286,6 +286,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .collect-box[open] summary { margin-bottom: .4rem; }
 .collect-body .gen-row .field { flex: 1 1 12rem; }
 .collect-body .gen-progress { margin-top: .4rem; }
+.save-progress { margin-top: .5rem; }
+.save-progress button { margin-top: .4rem; }
 .photos-find { max-width: 40rem; }
 #collect-again { margin-top: .5rem; }
 
