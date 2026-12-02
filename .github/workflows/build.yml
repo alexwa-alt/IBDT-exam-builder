@@ -45,6 +45,11 @@ jobs:
           python scripts/build_bank.py --source source || echo "Some questions had errors; see the summary."
           python scripts/build_summary.py >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Write the question catalogue
+        # One spreadsheet row per question, plus a Coverage sheet of what the bank still needs.
+        continue-on-error: true
+        run: python scripts/bank_catalogue.py --source source --build build
+
       - name: Read the photo bank
         # Its catalogue and small previews, for the site's Generate and Photo bank dialogs. If this fails the
         # site still publishes, without the photo bank.
@@ -81,6 +86,21 @@ jobs:
             echo "Review pack updated in Drive (review/DT_bank_review_pack.pdf)." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "**The review pack could not be uploaded to Drive.** See the log of this step." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Upload the question catalogue to Drive
+        # Replaces review/DT_question_catalogue.xlsx. Creating it the first time needs GDRIVE_OAUTH_JSON (README).
+        continue-on-error: true
+        env:
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}   # optional: save files as you (README)
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+        run: |
+          if python scripts/fetch_drive.py --upload-catalogue build/DT_question_catalogue.xlsx; then
+            echo "Question catalogue updated in Drive (review/DT_question_catalogue.xlsx)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "**The question catalogue could not be uploaded to Drive.** See the log of this step." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 

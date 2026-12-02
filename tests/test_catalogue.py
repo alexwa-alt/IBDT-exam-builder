@@ -1,0 +1,66 @@
+"""Tests for the question catalogue spreadsheet (scripts/bank_catalogue.py). Run: python -m pytest tests"""
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import openpyxl
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import bank_catalogue  # noqa: E402
+
+FIXTURES = ROOT / "tests" / "fixtures"
+
+
+@pytest.fixture
+def bank(tmp_path):
+    for name in ("challenge", "mcq_set", "mcq_single"):
+        d = tmp_path / "source" / "questions" / name
+        d.mkdir(parents=True)
+        shutil.copy(FIXTURES / f"{name}.yaml", d / "question.yaml")
+    broken = tmp_path / "source" / "questions" / "broken"
+    broken.mkdir()
+    (broken / "question.yaml").write_text("id: [unclosed\n")
+    return tmp_path
+
+
+def test_one_row_per_question(bank):
+    out = bank / "cat.xlsx"
+    rows = bank_catalogue.build(bank / "source", bank / "build", out)
+    assert len(rows) == 4
+    by_id = {r["id"]: r for r in rows}
+    assert by_id["broken"]["errors"].startswith("could not read")
+    wb = openpyxl.load_workbook(out)
+    assert wb.sheetnames == ["Coverage", "Questions"]
+    ws = wb["Questions"]
+    heads = [c.value for c in ws[1]]
+    kinds = {ws.cell(row=r, column=1).value: ws.cell(row=r, column=heads.index("Kind") + 1).value
+             for r in range(2, ws.max_row + 1)}
+    assert kinds["market-stall-shade"] == "Design challenge"
+    items = {ws.cell(row=r, column=1).value: ws.cell(row=r, column=heads.index("MCQ items") + 1).value
+             for r in range(2, ws.max_row + 1)}
+    assert items["refillable-bottle-set"] == 5
+
+
+def test_coverage_formulas_point_at_real_columns(bank):
+    out = bank / "cat.xlsx"
+    bank_catalogue.build(bank / "source", bank / "build", out)
+    ws = openpyxl.load_workbook(out)["Coverage"]
+    formulas = [c.value for row in ws.iter_rows() for c in row if isinstance(c.value, str) and c.value.startswith("=")]
+    assert formulas and not any("{" in f for f in formulas)      # every {have:..}/{need:..} was filled in
+
+
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice not installed")
+def test_coverage_values(bank, tmp_path):
+    out = bank / "cat.xlsx"
+    bank_catalogue.build(bank / "source", bank / "build", out)
+    calc = tmp_path / "calc"
+    subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", str(calc), str(out)],
+                   check=True, capture_output=True, timeout=120)
+    ws = openpyxl.load_workbook(calc / "cat.xlsx", data_only=True)["Coverage"]
+    got = {(r[0], r[1]): r[3:6] for r in ws.iter_rows(min_row=7, max_row=17, values_only=True)}
+    assert got[("SL Paper 1", "MCQ items in sets")] == (38, 5, 33)        # the fixture set has 5 items
+    assert got[("HL Paper 2", "Design challenges (30 marks)")] == (2, 1, 1)
