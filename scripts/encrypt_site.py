@@ -59,6 +59,10 @@ def site_settings():
             settings["usd_to_thb"] = float(cfg["usd_to_thb"])
         settings["price_per_million"] = cfg.get("price_per_million")
         settings["max_questions_per_photo"] = int(cfg.get("max_questions_per_photo") or 2)
+        pc = cfg.get("photo_collect") or {}     # defaults for the Generate dialog's "Find more photos"
+        settings["photo_collect"] = {"searches_per_run": int(pc.get("searches_per_run") or 5),
+                                     "per_search": int(pc.get("per_search") or 3),
+                                     "searches": len(pc.get("searches") or [])}
     except Exception:  # noqa: BLE001 - the site still works (in US dollars only) without them
         pass
     return settings

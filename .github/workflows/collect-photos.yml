@@ -1,11 +1,15 @@
 # Finds open-licence product photos on Wikimedia Commons and adds them to the photo bank (Drive photos/) as
-# candidates. Staff approve or reject them in the website's Photo bank dialog. Started by hand from the Actions tab.
+# candidates. Staff approve or reject them in the website's Photo bank dialog. Started from the website's Generate
+# questions dialog ("Find more photos", an encrypted request) or by hand from the Actions tab.
 # Only photo titles, licences and Wikimedia links appear in this public log (all public information anyway).
 name: Collect photos
 
 on:
   workflow_dispatch:
     inputs:
+      request:
+        description: 'Encrypted request from the staff site (leave blank when running by hand)'
+        required: false
       search:
         description: 'Search for one product, e.g. "solar lantern" (blank = the searches listed in generator.yaml)'
         required: false
@@ -51,6 +55,8 @@ jobs:
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}   # new files in a My Drive folder need this (README)
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}   # opens a request from the website
+          REQUEST: ${{ inputs.request }}
           SEARCH: ${{ inputs.search }}
           PRODUCT: ${{ inputs.product }}
           TOPICS: ${{ inputs.topics }}
@@ -63,6 +69,7 @@ jobs:
           [ -n "$TOPICS" ] && args+=(--topics "$TOPICS")
           [ -n "$SEARCHES" ] && args+=(--searches "$SEARCHES")
           [ -n "$PER_SEARCH" ] && args+=(--per-search "$PER_SEARCH")
+          [ -n "$REQUEST" ] && args+=(--request "$REQUEST")
           python scripts/collect_photos.py "${args[@]}"
 
       - name: Rebuild the site (whenever a photo was added)

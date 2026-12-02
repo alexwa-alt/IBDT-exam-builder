@@ -13,6 +13,7 @@ across products. Wikimedia limits how fast it may be asked; the script waits as 
 Usage: python scripts/collect_photos.py [--searches 5] [--per-search 3]
        python scripts/collect_photos.py --search "solar lantern" --topics "A3.4, C2.1" [--product "solar lantern"]
        python scripts/collect_photos.py --dry-run --out found/        (no Drive: saves photos and rows locally)
+       python scripts/collect_photos.py --request <encrypted request from the website's Generate dialog>
 """
 import argparse
 import datetime
@@ -148,15 +149,32 @@ def main():
     ap.add_argument("--search", help="search for this instead of the listed searches, e.g. 'solar lantern'")
     ap.add_argument("--product", help="with --search: the product name for the catalogue (default: the search)")
     ap.add_argument("--topics", default="", help="with --search: syllabus topics, e.g. 'A3.4, C2.1'")
+    ap.add_argument("--request", help="encrypted request from the website (kind 'collect')")
     ap.add_argument("--dry-run", action="store_true", help="don't use Drive: save photos and rows in --out")
     ap.add_argument("--out", default="found-photos")
     args = ap.parse_args()
+    if args.request:
+        from request_crypto import BadRequest, open_request
+        try:
+            req = open_request(args.request, "collect")
+        except BadRequest as e:
+            say(f"::error::{e}")
+            return 1
+        args.search = str(req.get("search") or "")[:100] or None
+        args.product = str(req.get("product") or "")[:80] or None
+        args.topics = str(req.get("topics") or "")[:60]
+        for k in ("searches", "per_search"):
+            try:
+                setattr(args, k, int(req.get(k)) if req.get(k) else None)
+            except (TypeError, ValueError):
+                setattr(args, k, None)
     for k in ("search", "product", "topics"):
         if getattr(args, k) is not None and not str(getattr(args, k)).strip():
             setattr(args, k, None if k != "topics" else "")
 
     cfg = (yaml.safe_load((ROOT / "generator.yaml").read_text(encoding="utf-8")) or {}).get("photo_collect") or {}
     per = max(1, min(int(args.per_search or cfg.get("per_search", 3)), 10))
+    args.searches = max(1, min(int(args.searches or cfg.get("searches_per_run", 5)), 30))
     min_width = int(cfg.get("min_width", 1000))
     gap = float(cfg.get("seconds_between_requests", 4))
     if args.search:
@@ -184,7 +202,7 @@ def main():
         rows = photos.rows_from_file(photos.download_catalogue(drive, cat, work))
     known = {r.get("source_url", "") for _, r in rows} - {""}
     taken = {name.lower() for name in files} | {r.get("file", "").lower() for _, r in rows}
-    chosen = searches if args.search else choose_searches(searches, rows, int(args.searches or cfg.get("searches_per_run", 5)))
+    chosen = searches if args.search else choose_searches(searches, rows, args.searches)
 
     summary("## Collect photos\n")
     added, records = [], []
