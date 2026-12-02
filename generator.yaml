@@ -60,6 +60,10 @@ max_per_run: 5            # questions per run
 # caps what they can cost.
 max_per_day: 8
 mcq_batch: 5             # stand-alone multiple-choice questions are written this many at a time (cheaper per question)
+# The "Top up" tick box (Generate questions with Claude): most questions one top-up run may write. A quarter of every
+# paper is usually 5-10 questions; anything over this is left for a second top-up run.
+top_up_max_questions: 20
+top_up_papers: 0.25       # how many full papers' worth of every paper the tick box adds
 max_calls_per_question: 6 # answered calls: writer + repairs + reviewer + revision (refusals/retries don't count)
 repair_attempts: 2        # times Gemini may fix checker errors before the draft is thrown away
 # Reviews. A reviewer's problems are "major" (send it back) or "minor" (fine to keep). A draft with this many major

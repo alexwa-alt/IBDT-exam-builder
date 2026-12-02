@@ -41,6 +41,10 @@ on:
         description: 'Test mix: one question of every type at both levels (7 in all; ignores count, level, kind and marks)'
         type: boolean
         default: false
+      top_up:
+        description: "Top up: add a quarter of a full paper's worth of every paper (SL/HL, Paper 1/2), working out what is needed from the bank (ignores count, level, kind and marks)"
+        type: boolean
+        default: false
       specimen_as_pdf:
         description: 'Send the specimen as a PDF, with its diagrams (about 60% dearer; plain text is the default)'
         type: boolean
@@ -53,7 +57,7 @@ permissions:
 jobs:
   generate:
     runs-on: ubuntu-latest
-    timeout-minutes: 90        # Claude thinks for longer per call than Gemini
+    timeout-minutes: 240       # Claude thinks for longer per call than Gemini; a top-up writes up to 20 questions
     # The approval gate: ANTHROPIC_API_KEY is a secret of this environment, released only after you approve.
     environment: claude
     # Its own queue: sharing the website's ("generate") would let a run waiting for your approval hold up, or
@@ -89,6 +93,7 @@ jobs:
           COMMAND_TERMS: ${{ inputs.command_terms }}
           AS_PDF: ${{ inputs.specimen_as_pdf }}
           TEST_MIX: ${{ inputs.test_mix }}
+          TOP_UP: ${{ inputs.top_up }}
         run: |
           args=(--engine claude --count "$COUNT")
           [ -n "$LEVEL" ] && args+=(--level "$LEVEL")
@@ -100,6 +105,7 @@ jobs:
           [ -n "$COMMAND_TERMS" ] && args+=(--command-terms "$COMMAND_TERMS")
           [ "$AS_PDF" = "true" ] && args+=(--specimen-as-pdf)
           [ "$TEST_MIX" = "true" ] && args+=(--test-mix)
+          [ "$TOP_UP" = "true" ] && args+=(--top-up "$(python -c 'import yaml; print(yaml.safe_load(open("generator.yaml")).get("top_up_papers", 0.25))')")
           python scripts/generator/generate.py "${args[@]}"
 
       - name: Rebuild the site now (whenever a question was added)
