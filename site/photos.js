@@ -41,6 +41,25 @@ const Photos = (() => {
 
   // ---------------------------------------------------------------- Generate dialog picker
   function renderPicker() {
+    const approved = list.filter(usable);
+    $('gen-bank-topic-field').hidden = !approved.length;
+    if (!approved.length) {          // nothing to pick yet: say how to get photos
+      const waiting = list.filter(p => inTab(p, 'candidate')).length;
+      $('gen-bank-grid').replaceChildren(el('div', { class: 'empty-state photo-empty' },
+        el('b', { text: 'The photo bank has no approved photos yet.' }),
+        el('p', { class: 'small', text: waiting
+          ? `${waiting} photo${waiting === 1 ? ' is' : 's are'} waiting for review: approve the good ones under Photo bank… ` +
+            '(top right), and they appear here once the site updates (about 5 minutes).'
+          : 'Find some with Find more photos for the photo bank (at the bottom of this dialog), then approve them ' +
+            'under Photo bank… (top right).' }),
+        el('div', { class: 'photo-actions' },
+          waiting ? el('button', { type: 'button', text: 'Open the Photo bank', onclick: () => {
+            $('gen-dialog').close(); $('open-photos').click(); } }) : null,
+          el('button', { type: 'button', text: 'Find more photos', onclick: () => {
+            $('collect-box').open = true; $('collect-box').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            $('collect-search').focus({ preventScroll: true }); } }))));
+      return;
+    }
     const topic = $('gen-bank-topic').value;
     const shown = list.filter(usable).filter(p => !topic || !p.topics.length || p.topics.includes(topic));
     const tile = (id, kids, title) => {
@@ -65,7 +84,7 @@ const Photos = (() => {
     $('gen-bank-topic').replaceChildren(el('option', { value: '', text: 'Any topic' }),
       ...topics.map(t => el('option', { value: t, text: topicName(t) })));
     $('gen-bank-topic').onchange = renderPicker;
-    $('gen-mode-bank').hidden = !list.some(usable);
+    $('gen-mode-bank').hidden = false;        // always offered; renderPicker explains an empty bank
     renderPicker();
   }
 
@@ -339,8 +358,10 @@ const Photos = (() => {
     try { settings = await Vault.json('settings.json'); } catch (e) { /* defaults */ }
     maxPerPhoto = Number(settings.max_questions_per_photo) || 2;
     setupCollect(settings);       // Find more photos works even while the photo bank is empty
-    if (!Vault.has('photos.json')) return;
-    try { list = (await Vault.json('photos.json')).photos || []; } catch (e) { list = []; }
+    list = [];
+    if (Vault.has('photos.json')) {
+      try { list = (await Vault.json('photos.json')).photos || []; } catch (e) { list = []; }
+    }
     pending = store.get(PENDING_KEY) || {};
     sent = store.get(SENT_KEY) || {};
     for (const [id, s] of Object.entries(sent)) {          // forget decisions the catalogue now shows, or old ones
@@ -364,5 +385,5 @@ const Photos = (() => {
     $('photos-send').onclick = send;
   }
 
-  return { afterEnter, chosen: () => pick };
+  return { afterEnter, chosen: () => pick, approved: () => list.filter(usable).length };
 })();
