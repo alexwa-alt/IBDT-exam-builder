@@ -43,6 +43,8 @@ const FORMATS = {
 };
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const MARK_WORDS = { 6: 'six-mark', 10: 'ten-mark' };
+const GUIDE_FILE = 'guide.pdf';                        // the user guide's name inside the encrypted site
+const GUIDE_NAME = 'DT_Paper_Builder_User_Guide.pdf';  // the name it is saved under
 const PAPER_KEY = 'dt-paper-v1';
 const LEVEL_KEY = 'dt-paper-level';
 const PAPER_NO_KEY = 'dt-paper-number';
@@ -156,6 +158,7 @@ async function enter() {
   const live = bank.filter(q => q.status !== 'rejected').length;
   $('bank-info').textContent = `${live} question${live === 1 ? '' : 's'} in the bank` +
     (built ? ` · updated ${built}` : '');
+  $('download-guide').hidden = !Vault.has(GUIDE_FILE);
   buildFilters();
   showPaperFilter();
   $('login').hidden = true;
@@ -711,5 +714,20 @@ async function download(kind) {
 }
 $('download').onclick = () => download('pdf');
 $('download-word').onclick = () => download('docx');
+
+// The user guide: a PDF in the Drive folder guide/, encrypted into the site by the nightly build (it shows real
+// questions, so it is never committed to this public repository). Hidden when the build found no guide.
+$('download-guide').onclick = async () => {
+  const b = $('download-guide');
+  b.disabled = true; b.textContent = 'Preparing…';
+  try {
+    saveBlob(new Blob([await Vault.bytes(GUIDE_FILE)], { type: 'application/pdf' }), GUIDE_NAME);
+  } catch (e) {
+    console.error(e);
+    alert('Sorry, the user guide could not be downloaded. Please reload the page and try again.');
+  } finally {
+    b.disabled = false; b.textContent = 'Download guide';
+  }
+};
 
 start();
