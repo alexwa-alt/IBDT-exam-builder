@@ -133,6 +133,10 @@ def main():
     if (build / "data" / "costs.json").is_file():
         put("costs.json", (build / "data" / "costs.json").read_bytes())
     put("settings.json", json.dumps(site_settings()).encode("utf-8"))
+    # Optional: the user guide PDF (Drive guide/), for the Download guide button. It shows real questions, so it is
+    # encrypted like them.
+    if (build / "data" / "guide.pdf").is_file():
+        put("guide.pdf", (build / "data" / "guide.pdf").read_bytes())
     # Optional: the photo bank's catalogue and previews (photo_site.py), for the Generate and Photo bank dialogs.
     if (build / "data" / "photos.json").is_file():
         put("photos.json", (build / "data" / "photos.json").read_bytes())

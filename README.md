@@ -136,6 +136,16 @@ The file is replaced each night, so make a copy (**File → Make a copy**) befor
 upload creates the file, which needs the `GDRIVE_OAUTH_JSON` secret ("Saving files as you" below); after that the
 robot account just replaces it. To build it on a computer: `python scripts/bank_catalogue.py --source source`.
 
+## The user guide
+
+**Download guide** (top right of the site, left of **Photo bank…**) saves the staff user guide, a PDF with
+screenshots and FAQs, to the teacher's device. The guide shows real questions and past-paper figures, so it is
+**not** kept in this public repository: put it in a folder called `guide` in the Drive bank folder (for example
+`guide/DT_Paper_Builder_User_Guide.pdf`). The nightly build copies it into the site and encrypts it with the staff
+password, like the questions. To update the guide, replace the file in Drive; the site has the new one the next
+morning (or run **Build and publish**). If `guide/` holds several PDFs, the last by name is used. With no PDF there,
+the button is hidden.
+
 ## Gemini question generator
 
 Gemini writes one new question every night (and more on demand from the website), whichever the bank is shortest

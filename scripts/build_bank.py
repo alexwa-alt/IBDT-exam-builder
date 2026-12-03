@@ -597,6 +597,11 @@ def main():
     shutil.copy(sylfile, out / "data" / "syllabus.json")
     if (src / "costs.json").is_file():      # the generator's cost record, for the Generate dialog's estimates
         shutil.copy(src / "costs.json", out / "data" / "costs.json")
+    guides = sorted((src / "guide").glob("*.pdf")) if (src / "guide").is_dir() else []
+    if guides:                              # the user guide (Drive guide/), for the site's Download guide button
+        shutil.copy(guides[-1], out / "data" / "guide.pdf")
+        if len(guides) > 1:
+            print(f"note: {len(guides)} PDFs in guide/; using {guides[-1].name} (the last by name)")
 
     (out / "review_only").mkdir(parents=True, exist_ok=True)
     questions, tags, review, pack = [], {}, [], []
